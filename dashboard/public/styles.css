@@ -31,6 +31,7 @@ h1 { margin: 0; font-size: clamp(1.7rem, 3.25vw, 2.65rem); font-weight: 750; let
 .alarm-control:focus-visible { outline-color: #fff; }
 #alarm-sound { min-width: 64px; }
 #alarm-status { color: #fff; border: 1px solid #ffffff8c; border-radius: 5px; padding: 4px 7px; font-size: .75rem; font-weight: 700; }
+#alarm-audio-hint { color: #fff2ee; font-size: .75rem; white-space: nowrap; }
 body[data-alarm="short"] { --alarm-page: #fff0ed; --alarm-masthead: #812b24; --alarm-panel: #fff8f6; }
 body[data-alarm="long"] { --alarm-page: #ffdcd6; --alarm-masthead: #981f1b; --alarm-panel: #fff1ee; }
 body[data-alarm] { background: var(--alarm-page); --line: #e8b9af; }

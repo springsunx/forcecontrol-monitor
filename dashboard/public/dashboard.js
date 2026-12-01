@@ -7,6 +7,7 @@ const statusText = document.querySelector("#status-text");
 const notice = document.querySelector("#status-message");
 const alarmStatus = document.querySelector("#alarm-status");
 const alarmSoundButton = document.querySelector("#alarm-sound");
+const alarmAudioHint = document.querySelector("#alarm-audio-hint");
 const alarmSettings = document.querySelector("#alarm-settings");
 const alarmShortInput = document.querySelector("#alarm-short");
 const alarmLongInput = document.querySelector("#alarm-long");
@@ -44,8 +45,10 @@ let minuteStart = null;
 let showAverage = true;
 let requestInFlight = false;
 let alarm = { level: "none", short: 30, long: 40, dataAvailable: false };
+const AlarmAudioContext = window.AudioContext || window.webkitAudioContext;
 let alarmAudio;
-let soundEnabled = false;
+let soundEnabled = true;
+let audioUnavailable = !AlarmAudioContext;
 let playingAlarm;
 
 function alarmPattern(level) {
@@ -64,7 +67,12 @@ function alarmPattern(level) {
 }
 
 function updateAlarmSound() {
-  const level = soundEnabled && alarmAudio?.state === "running" ? alarm.level : "none";
+  const running = alarmAudio?.state === "running";
+  const hint = soundEnabled && alarm.level !== "none" && !running
+    ? (audioUnavailable ? "此浏览器无法播放报警音" : "点击页面激活声音") : "";
+  alarmAudioHint.hidden = !hint;
+  if (alarmAudioHint.textContent !== hint) alarmAudioHint.textContent = hint;
+  const level = soundEnabled && running ? alarm.level : "none";
   if (playingAlarm?.level === level) return;
   if (playingAlarm) {
     playingAlarm.node.stop();
@@ -94,28 +102,30 @@ function showAlarm(next) {
   updateAlarmSound();
 }
 
-async function toggleAlarmSound() {
-  alarmSoundButton.disabled = true;
+function tryAlarmAudio() {
+  if (!soundEnabled || audioUnavailable || alarmAudio?.state === "running") return;
   try {
-    if (soundEnabled) soundEnabled = false;
-    else {
-      if (!alarmAudio) {
-        const Audio = window.AudioContext || window.webkitAudioContext;
-        alarmAudio = new Audio();
-        alarmAudio.addEventListener("statechange", updateAlarmSound);
-      }
-      await alarmAudio.resume();
-      if (alarmAudio.state !== "running") throw new Error("Audio did not start");
-      soundEnabled = true;
+    if (!alarmAudio) {
+      alarmAudio = new AlarmAudioContext();
+      alarmAudio.addEventListener("statechange", updateAlarmSound);
     }
-    alarmSoundButton.textContent = soundEnabled ? "静音" : "启用声音";
-    alarmSoundButton.setAttribute("aria-pressed", String(soundEnabled));
-    updateAlarmSound();
+    if (alarmAudio.state !== "running") void alarmAudio.resume().then(updateAlarmSound, updateAlarmSound);
   } catch {
-    alarmSoundButton.textContent = "重试声音";
-  } finally {
-    alarmSoundButton.disabled = false;
+    audioUnavailable = true;
   }
+  updateAlarmSound();
+}
+
+function toggleAlarmSound() {
+  soundEnabled = !soundEnabled;
+  alarmSoundButton.textContent = soundEnabled ? "静音" : "恢复声音";
+  alarmSoundButton.setAttribute("aria-pressed", String(soundEnabled));
+  if (soundEnabled) tryAlarmAudio();
+  updateAlarmSound();
+}
+
+function unlockAlarmAudio(event) {
+  if (!event.repeat && !alarmSoundButton.contains(event.target) && navigator.userActivation?.isActive !== false) tryAlarmAudio();
 }
 
 function showSettingsError(message) {
@@ -348,6 +358,8 @@ averageButton.addEventListener("click", () => {
 });
 refreshButton.addEventListener("click", refresh);
 alarmSoundButton.addEventListener("click", toggleAlarmSound);
+document.addEventListener("click", unlockAlarmAudio, true);
+document.addEventListener("keydown", unlockAlarmAudio, true);
 document.querySelector("#alarm-settings-open").addEventListener("click", () => {
   alarmShortInput.value = alarm.short;
   alarmLongInput.value = alarm.long;
@@ -360,5 +372,6 @@ new ResizeObserver(drawMinuteTrend).observe(chart);
 new ResizeObserver(drawHourlyTrend).observe(hourChart);
 updateMinutes();
 updateHours();
+tryAlarmAudio();
 refresh();
 setInterval(refresh, 2000);
