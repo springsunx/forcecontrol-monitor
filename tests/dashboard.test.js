@@ -2,7 +2,10 @@
 
 const assert = require("node:assert/strict");
 const { once } = require("node:events");
+const fs = require("node:fs/promises");
 const http = require("node:http");
+const os = require("node:os");
+const path = require("node:path");
 const { setTimeout: wait } = require("node:timers/promises");
 const { test } = require("node:test");
 const { createDashboard } = require("../dashboard/server.js");
@@ -22,6 +25,15 @@ async function awaitSnapshot(url) {
     await wait(25);
   }
   throw new Error("Source snapshot did not reach the dashboard");
+}
+
+async function awaitAlarm(url, predicate) {
+  for (let i = 0; i < 75; i++) {
+    const alarm = await fetch(new URL("/api/live", url)).then(response => response.json()).then(snapshot => snapshot.alarm);
+    if (predicate(alarm)) return alarm;
+    await wait(80);
+  }
+  throw new Error("The expected alarm state did not arrive");
 }
 
 test("the dashboard pulls authenticated live, minute and hourly data through one web port", async t => {
@@ -47,6 +59,7 @@ test("the dashboard pulls authenticated live, minute and hourly data through one
   assert.equal(snapshot.minuteTrend[0].nmhcMeasured, 1.22);
   assert.equal(snapshot.hourly[0].startAt, hour);
   assert.equal(snapshot.hourly[0].nmhcEmissionRate, 0.00354);
+  assert.deepEqual(snapshot.alarm, { level: "none", short: 30, long: 40, dataAvailable: true });
   assert.equal(requests.length, 2);
   assert.ok(requests.every(request => request.method === "GET" && request.credential === `Bearer ${key}`));
   assert.deepEqual(requests.map(request => request.path).sort(), ["/api/v1/history", "/api/v1/live"]);
@@ -61,13 +74,53 @@ test("an old source sample remains available while its status is offline", async
   const startAt = new Date(Math.floor(Date.now() / 3600000) * 3600000 - 3600000).toISOString();
   const source = await start(http.createServer((request, response) => {
     response.end(JSON.stringify(request.url === "/api/v1/live"
-      ? { sampledAt, values: { nmhcMeasured: 1.23 } }
+      ? { sampledAt, values: { nmhcMeasured: 99 } }
       : { minuteTrend: [], hourly: [{ startAt, nmhcMeasured: null }] }));
   }), t);
   const web = await start(createDashboard({ source, token: key, siteName: "CEMS test" }), t);
   const snapshot = await awaitSnapshot(web);
   assert.equal(snapshot.status, "offline");
   assert.equal(snapshot.sampledAt, sampledAt);
-  assert.equal(snapshot.values.nmhcMeasured, 1.23);
+  assert.equal(snapshot.values.nmhcMeasured, 99);
+  assert.deepEqual(snapshot.alarm, { level: "none", short: 30, long: 40, dataAvailable: false });
   assert.equal(snapshot.hourly[0].nmhcMeasured, null);
+});
+
+test("live alarm levels use strict thresholds, retain the last alarm when a reading is missing, and can be changed persistently", async t => {
+  const directory = await fs.mkdtemp(path.join(os.tmpdir(), "forcecontrol-alarm-"));
+  const alarmSettingsFile = path.join(directory, "thresholds.json");
+  t.after(() => fs.rm(alarmSettingsFile, { force: true }).then(() => fs.rmdir(directory)));
+  let measurement = 30;
+  const source = await start(http.createServer((request, response) => {
+    response.end(JSON.stringify(request.url === "/api/v1/live"
+      ? { sampledAt: new Date().toISOString(), values: { nmhcMeasured: measurement, flow: 3200 } }
+      : { minuteTrend: [], hourly: [] }));
+  }), t);
+  const config = { source, token: key, siteName: "CEMS test", alarmSettingsFile };
+  const web = await start(createDashboard(config), t);
+  assert.equal((await awaitAlarm(web, alarm => alarm.dataAvailable)).level, "none");
+
+  measurement = 40;
+  assert.equal((await awaitAlarm(web, alarm => alarm.level === "short")).dataAvailable, true);
+  measurement = 41;
+  await awaitAlarm(web, alarm => alarm.level === "long");
+  measurement = null;
+  const unavailable = await awaitAlarm(web, alarm => !alarm.dataAvailable);
+  assert.equal(unavailable.level, "long");
+  measurement = 30;
+  await awaitAlarm(web, alarm => alarm.dataAvailable && alarm.level === "none");
+
+  const settings = new URL("/api/alarm/settings", web);
+  const put = (value, origin = web.origin) => fetch(settings, {
+    method: "PUT", headers: { Origin: origin, "Content-Type": "application/json" }, body: JSON.stringify(value),
+  });
+  assert.equal((await put({ short: 20, long: 20 })).status, 400);
+  assert.equal((await put({ short: 20, long: 25 }, "https://another.example")).status, 403);
+  const saved = await put({ short: 20, long: 25 });
+  assert.equal(saved.status, 200);
+  assert.deepEqual(await saved.json(), { level: "long", short: 20, long: 25, dataAvailable: true });
+  assert.deepEqual(JSON.parse(await fs.readFile(alarmSettingsFile, "utf8")), { short: 20, long: 25 });
+  const restarted = await start(createDashboard(config), t);
+  const restored = await awaitAlarm(restarted, alarm => alarm.dataAvailable);
+  assert.deepEqual(restored, { level: "long", short: 20, long: 25, dataAvailable: true });
 });

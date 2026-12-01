@@ -18,6 +18,11 @@
       <div class="connection">
         <div id="status" class="status" data-state="connecting" role="status"><span class="status-dot"></span><span id="status-text">正在连接</span></div>
         <div class="timestamp"><span>最近采集</span> <time id="sample-time">—</time></div>
+        <div class="alarm-controls">
+          <span id="alarm-status" role="status" hidden></span>
+          <button type="button" class="alarm-control" id="alarm-sound" aria-pressed="false">启用声音</button>
+          <button type="button" class="alarm-control" id="alarm-settings-open">阈值设置</button>
+        </div>
       </div>
     </div>
   </header>
@@ -84,5 +89,17 @@
     </section>
     <footer><span>力控实时数据库 · 约每 2 秒更新</span><button type="button" id="refresh">立即刷新</button></footer>
   </main>
+  <dialog id="alarm-settings" aria-labelledby="alarm-settings-title">
+    <form id="alarm-settings-form">
+      <h2 id="alarm-settings-title">非甲烷总烃报警阈值</h2>
+      <label>第一档 · 短报警 <span class="threshold-input"><input id="alarm-short" type="number" min="0" step="any" required> mg/m³</span></label>
+      <label>第二档 · 长报警 <span class="threshold-input"><input id="alarm-long" type="number" min="0" step="any" required> mg/m³</span></label>
+      <p id="alarm-settings-error" role="alert" hidden></p>
+      <div class="alarm-dialog-buttons">
+        <button type="button" id="alarm-settings-cancel">取消</button>
+        <button type="submit" id="alarm-settings-save">保存</button>
+      </div>
+    </form>
+  </dialog>
 </body>
 </html>

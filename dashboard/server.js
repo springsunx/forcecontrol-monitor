@@ -11,6 +11,8 @@ const liveFields = [
 ];
 const minuteFields = ["thcMeasured", "methaneMeasured", "nmhcMeasured"];
 const hourFields = [...minuteFields, "nmhcEmissionRate"];
+const liveMaxAgeMs = 8000;
+const defaultAlarmThresholds = { short: 30, long: 40 };
 const assets = new Map([
   ["/", ["index.html", "text/html"]],
   ["/styles.css", ["styles.css", "text/css"]],
@@ -25,6 +27,14 @@ function port(raw, name) {
   return value;
 }
 
+function validateAlarmThresholds(value) {
+  const { short, long } = value || {};
+  if (!Number.isFinite(short) || !Number.isFinite(long) || short < 0 || long <= short) {
+    throw new TypeError("Alarm thresholds must be finite, with 0 <= short < long");
+  }
+  return { short, long };
+}
+
 function readConfig(env) {
   const address = env.SOURCE_HOST;
   const addressFamily = net.isIP(address);
@@ -37,6 +47,7 @@ function readConfig(env) {
   return {
     source: new URL(`${scheme}://${host}:${port(env.SOURCE_PORT || 8787, "SOURCE_PORT")}/`),
     webPort: port(env.WEB_PORT || 8786, "WEB_PORT"), token, siteName: (env.SITE_NAME || "力控 CEMS").trim().slice(0, 120),
+    alarmSettingsFile: env.NMHC_ALARM_SETTINGS_FILE || "/home/node/forcecontrol-alarm.json",
   };
 }
 
@@ -73,14 +84,42 @@ async function readSource(config, route, signal) {
     await response.body?.cancel();
     throw new Error(`Source HTTP ${response.status}`);
   }
+  return readJson(response.body, 65536);
+}
+
+async function readJson(body, limit) {
   const chunks = [];
   let bytes = 0;
-  for await (const chunk of response.body) {
+  for await (const chunk of body) {
     bytes += chunk.length;
-    if (bytes > 65536) throw new Error("Source response exceeds 64 KiB");
+    if (bytes > limit) throw new RangeError("JSON body is too large");
     chunks.push(chunk);
   }
   return JSON.parse(Buffer.concat(chunks).toString("utf8"));
+}
+
+function readAlarmSettings(file) {
+  if (!file) return defaultAlarmThresholds;
+  try {
+    return validateAlarmThresholds(JSON.parse(fs.readFileSync(file, "utf8")));
+  } catch (error) {
+    if (error.code === "ENOENT") return defaultAlarmThresholds;
+    throw error;
+  }
+}
+
+function saveAlarmSettings(file, value) {
+  const temp = `${file}.tmp`;
+  try {
+    fs.writeFileSync(temp, JSON.stringify(value) + "\n", { mode: 0o600 });
+    fs.renameSync(temp, file);
+  } finally {
+    fs.rmSync(temp, { force: true });
+  }
+}
+
+function json(response, status, value) {
+  return response.writeHead(status, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(value));
 }
 
 function createDashboard(config) {
@@ -89,6 +128,49 @@ function createDashboard(config) {
   const started = Date.now();
   let live = null;
   let history = { minuteTrend: [], hourly: [] };
+  let thresholds = readAlarmSettings(config.alarmSettingsFile);
+  let alarmLevel = "none";
+
+  function hasAlarmReading() {
+    return !!live && Date.now() - live.time <= liveMaxAgeMs && Number.isFinite(live.values.nmhcMeasured);
+  }
+
+  function evaluateAlarm() {
+    if (!hasAlarmReading()) return;
+    const value = live.values.nmhcMeasured;
+    alarmLevel = value > thresholds.long ? "long" : value > thresholds.short ? "short" : "none";
+  }
+
+  function alarmSnapshot() {
+    return { level: alarmLevel, ...thresholds, dataAvailable: hasAlarmReading() };
+  }
+
+  async function updateAlarmSettings(request, response) {
+    const origin = URL.parse(request.headers.origin || "");
+    if (!origin || !["http:", "https:"].includes(origin.protocol) || origin.host !== request.headers.host?.toLowerCase() ||
+        (request.headers["sec-fetch-site"] && request.headers["sec-fetch-site"] !== "same-origin")) {
+      return json(response, 403, { error: "请求来源无效" });
+    }
+    if (request.headers["content-type"]?.split(";", 1)[0] !== "application/json") {
+      return json(response, 415, { error: "阈值设置需要 JSON" });
+    }
+    let next;
+    try {
+      next = validateAlarmThresholds(await readJson(request, 1024));
+    } catch (error) {
+      return json(response, error instanceof RangeError ? 413 : 400, { error: "请输入两个数值，且第二档必须大于第一档" });
+    }
+    try {
+      if (!config.alarmSettingsFile) throw new Error("No settings file is configured");
+      saveAlarmSettings(config.alarmSettingsFile, next);
+    } catch (error) {
+      console.error(`Alarm settings: ${error.message}`);
+      return json(response, 500, { error: "阈值保存失败，请检查看板的存储目录" });
+    }
+    thresholds = next;
+    evaluateAlarm();
+    return json(response, 200, alarmSnapshot());
+  }
 
   function poll(route, interval, store) {
     let lastError;
@@ -114,14 +196,17 @@ function createDashboard(config) {
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("X-Content-Type-Options", "nosniff");
     response.setHeader("Content-Security-Policy", "default-src 'self'; object-src 'none'; base-uri 'none'; frame-ancestors 'none'");
-    if (request.method !== "GET") return response.writeHead(405, { Allow: "GET" }).end();
     const url = request.url.split("?", 1)[0];
+    if (url === "/api/alarm/settings" && request.method === "PUT") {
+      void updateAlarmSettings(request, response);
+      return;
+    }
+    if (request.method !== "GET") return response.writeHead(405, { Allow: "GET" }).end();
     if (url === "/healthz") return response.writeHead(200, { "Content-Type": "text/plain" }).end("ok\n");
     if (url === "/api/live") {
-      const stale = Date.now() - (live?.time ?? started) > 8000;
+      const stale = Date.now() - (live?.time ?? started) > liveMaxAgeMs;
       const status = stale ? "offline" : !live ? "connecting" : Object.values(live.values).includes(null) ? "partial" : "live";
-      const data = { status, siteName: config.siteName, sampledAt: live?.sampledAt ?? null, values: live?.values ?? {}, ...history };
-      return response.writeHead(200, { "Content-Type": "application/json; charset=utf-8" }).end(JSON.stringify(data));
+      return json(response, 200, { status, siteName: config.siteName, sampledAt: live?.sampledAt ?? null, values: live?.values ?? {}, ...history, alarm: alarmSnapshot() });
     }
     const asset = assets.get(url);
     return asset ? response.writeHead(200, { "Content-Type": asset.type }).end(asset.body) : response.writeHead(404).end();
@@ -129,7 +214,10 @@ function createDashboard(config) {
   server.once("listening", () => {
     poll("/api/v1/live", 2000, record => {
       const next = liveRecord(record);
-      if (!live || next.time >= live.time) live = next;
+      if (!live || next.time >= live.time) {
+        live = next;
+        evaluateAlarm();
+      }
     });
     poll("/api/v1/history", 10000, record => {
       history = {

@@ -5,6 +5,13 @@ const siteName = document.querySelector("#site-name");
 const statusBox = document.querySelector("#status");
 const statusText = document.querySelector("#status-text");
 const notice = document.querySelector("#status-message");
+const alarmStatus = document.querySelector("#alarm-status");
+const alarmSoundButton = document.querySelector("#alarm-sound");
+const alarmSettings = document.querySelector("#alarm-settings");
+const alarmShortInput = document.querySelector("#alarm-short");
+const alarmLongInput = document.querySelector("#alarm-long");
+const alarmSettingsError = document.querySelector("#alarm-settings-error");
+const alarmSaveButton = document.querySelector("#alarm-settings-save");
 const sampleTime = document.querySelector("#sample-time");
 const refreshButton = document.querySelector("#refresh");
 const chart = document.querySelector("#chart");
@@ -36,6 +43,111 @@ let minutes = [];
 let minuteStart = null;
 let showAverage = true;
 let requestInFlight = false;
+let alarm = { level: "none", short: 30, long: 40, dataAvailable: false };
+let alarmAudio;
+let soundEnabled = false;
+let playingAlarm;
+
+function alarmPattern(level) {
+  const duration = level === "long" ? 1.2 : .25;
+  const pitch = level === "long" ? 820 : 660;
+  const rate = alarmAudio.sampleRate;
+  const pattern = alarmAudio.createBuffer(1, 2 * rate, rate);
+  const samples = pattern.getChannelData(0);
+  const length = Math.floor(duration * rate);
+  const fade = rate * .02;
+  for (let i = 0; i < length; i++) {
+    const envelope = Math.min(1, i / fade, (length - i) / fade);
+    samples[i] = .12 * envelope * Math.sin(2 * Math.PI * pitch * i / rate);
+  }
+  return pattern;
+}
+
+function updateAlarmSound() {
+  const level = soundEnabled && alarmAudio?.state === "running" ? alarm.level : "none";
+  if (playingAlarm?.level === level) return;
+  if (playingAlarm) {
+    playingAlarm.node.stop();
+    playingAlarm.node.disconnect();
+    playingAlarm = undefined;
+  }
+  if (level === "none") return;
+  const node = alarmAudio.createBufferSource();
+  node.buffer = alarmPattern(level);
+  node.loop = true;
+  node.connect(alarmAudio.destination);
+  node.start();
+  playingAlarm = { level, node };
+}
+
+function showAlarm(next) {
+  if (!next) return;
+  alarm = next;
+  const active = next.level !== "none";
+  if (active) document.body.dataset.alarm = next.level;
+  else delete document.body.dataset.alarm;
+  const title = next.level === "long" ? "二级超限" : "一级超限";
+  const threshold = next.level === "long" ? next.long : next.short;
+  const label = next.dataAvailable ? `${title} · 非甲烷总烃 > ${threshold} mg/m³` : `${title} · 等待新数据`;
+  alarmStatus.hidden = !active;
+  if (active && alarmStatus.textContent !== label) alarmStatus.textContent = label;
+  updateAlarmSound();
+}
+
+async function toggleAlarmSound() {
+  alarmSoundButton.disabled = true;
+  try {
+    if (soundEnabled) soundEnabled = false;
+    else {
+      if (!alarmAudio) {
+        const Audio = window.AudioContext || window.webkitAudioContext;
+        alarmAudio = new Audio();
+        alarmAudio.addEventListener("statechange", updateAlarmSound);
+      }
+      await alarmAudio.resume();
+      if (alarmAudio.state !== "running") throw new Error("Audio did not start");
+      soundEnabled = true;
+    }
+    alarmSoundButton.textContent = soundEnabled ? "静音" : "启用声音";
+    alarmSoundButton.setAttribute("aria-pressed", String(soundEnabled));
+    updateAlarmSound();
+  } catch {
+    alarmSoundButton.textContent = "重试声音";
+  } finally {
+    alarmSoundButton.disabled = false;
+  }
+}
+
+function showSettingsError(message) {
+  alarmSettingsError.textContent = message;
+  alarmSettingsError.hidden = !message;
+}
+
+async function saveAlarmThresholds(event) {
+  event.preventDefault();
+  const short = alarmShortInput.valueAsNumber;
+  const long = alarmLongInput.valueAsNumber;
+  if (!Number.isFinite(short) || !Number.isFinite(long) || short < 0 || long <= short) {
+    showSettingsError("第二档必须大于第一档，且第一档不能为负数。");
+    return;
+  }
+  alarmSaveButton.disabled = true;
+  showSettingsError("");
+  try {
+    const response = await fetch("/api/alarm/settings", {
+      method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ short, long }),
+      signal: AbortSignal.timeout(4500),
+    });
+    const data = await response.json();
+    if (!response.ok) throw new Error(data.error || "阈值保存失败");
+    showAlarm(data);
+    alarmSettings.close();
+  } catch (error) {
+    showSettingsError(error.message || "阈值保存失败");
+  } finally {
+    alarmSaveButton.disabled = false;
+  }
+}
 
 function timeWindow(report, step, count, end = Math.floor(Date.now() / hourMs) * hourMs) {
   const byStart = new Map(report.map(item => [Date.parse(item.startAt), item]));
@@ -205,6 +317,7 @@ async function refresh() {
     if (!response.ok) throw new Error("Data request failed");
     const data = await response.json();
     setStatus(data.status, data.sampledAt);
+    if (!alarmSaveButton.disabled) showAlarm(data.alarm);
     if (data.siteName && siteName.textContent !== data.siteName) siteName.textContent = data.siteName;
     sampleTime.dateTime = data.sampledAt || "";
     sampleTime.textContent = data.sampledAt ? clockTime.format(new Date(data.sampledAt)) : "—";
@@ -217,6 +330,7 @@ async function refresh() {
     updateHours(Array.isArray(data.hourly) ? data.hourly : []);
   } catch {
     setStatus("offline", sampleTime.dateTime);
+    showAlarm({ ...alarm, dataAvailable: false });
   } finally {
     requestInFlight = false;
   }
@@ -233,6 +347,15 @@ averageButton.addEventListener("click", () => {
   drawMinuteTrend();
 });
 refreshButton.addEventListener("click", refresh);
+alarmSoundButton.addEventListener("click", toggleAlarmSound);
+document.querySelector("#alarm-settings-open").addEventListener("click", () => {
+  alarmShortInput.value = alarm.short;
+  alarmLongInput.value = alarm.long;
+  showSettingsError("");
+  alarmSettings.showModal();
+});
+document.querySelector("#alarm-settings-cancel").addEventListener("click", () => alarmSettings.close());
+document.querySelector("#alarm-settings-form").addEventListener("submit", saveAlarmThresholds);
 new ResizeObserver(drawMinuteTrend).observe(chart);
 new ResizeObserver(drawHourlyTrend).observe(hourChart);
 updateMinutes();

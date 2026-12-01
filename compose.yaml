@@ -20,8 +20,12 @@ services:
     secrets:
       - source_token
       - source_ca
+    volumes:
+      - alarm_settings:/home/node
 secrets:
   source_token:
     file: ${SOURCE_TOKEN_PATH:-./source-token.txt}
   source_ca:
     file: ${SOURCE_CA_PATH:-./source-ca.pem}
+volumes:
+  alarm_settings:
