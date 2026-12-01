@@ -61,28 +61,37 @@ let soundEnabled = true;
 let audioUnavailable = !AlarmAudioContext;
 let playingAlarm;
 
+const alarmPatterns = {
+  short: { interval: 2, tones: [[0, .25, 660]] },
+  long: { interval: 2, tones: [[0, 1.2, 820]] },
+  offline: { interval: 4, tones: [[0, .14, 520], [.30, .14, 420]] },
+};
+
 function alarmPattern(level) {
-  const duration = level === "long" ? 1.2 : .25;
-  const pitch = level === "long" ? 820 : 660;
+  const { interval, tones } = alarmPatterns[level];
   const rate = alarmAudio.sampleRate;
-  const pattern = alarmAudio.createBuffer(1, 2 * rate, rate);
+  const pattern = alarmAudio.createBuffer(1, interval * rate, rate);
   const samples = pattern.getChannelData(0);
-  const length = Math.floor(duration * rate);
   const fade = rate * .02;
-  for (let i = 0; i < length; i++) {
-    const envelope = Math.min(1, i / fade, (length - i) / fade);
-    samples[i] = .12 * envelope * Math.sin(2 * Math.PI * pitch * i / rate);
+  for (const [start, duration, pitch] of tones) {
+    const offset = Math.floor(start * rate);
+    const length = Math.floor(duration * rate);
+    for (let i = 0; i < length; i++) {
+      const envelope = Math.min(1, i / fade, (length - i) / fade);
+      samples[offset + i] = .12 * envelope * Math.sin(2 * Math.PI * pitch * i / rate);
+    }
   }
   return pattern;
 }
 
 function updateAlarmSound() {
+  const activeLevel = statusBox.dataset.state === "offline" ? "offline" : alarm.level;
   const running = alarmAudio?.state === "running";
-  const hint = soundEnabled && alarm.level !== "none" && !running
+  const hint = soundEnabled && activeLevel !== "none" && !running
     ? (audioUnavailable ? "此浏览器无法播放报警音" : "点击页面激活声音") : "";
   alarmAudioHint.hidden = !hint;
   if (alarmAudioHint.textContent !== hint) alarmAudioHint.textContent = hint;
-  const level = soundEnabled && running ? alarm.level : "none";
+  const level = soundEnabled && running ? activeLevel : "none";
   if (playingAlarm?.level === level) return;
   if (playingAlarm) {
     playingAlarm.node.stop();
@@ -109,7 +118,6 @@ function showAlarm(next) {
   const label = next.dataAvailable ? `${title} · 非甲烷总烃 > ${threshold} mg/m³` : `${title} · 等待新数据`;
   alarmStatus.hidden = !active;
   if (active && alarmStatus.textContent !== label) alarmStatus.textContent = label;
-  updateAlarmSound();
 }
 
 function tryAlarmAudio() {
@@ -161,6 +169,7 @@ async function saveAlarmThresholds(event) {
     const data = await response.json();
     if (!response.ok) throw new Error(data.error || "阈值保存失败");
     showAlarm(data);
+    updateAlarmSound();
     alarmSettings.close();
   } catch (error) {
     showSettingsError(error.message || "阈值保存失败");
@@ -387,6 +396,7 @@ async function refresh() {
     showAlarm({ ...alarm, dataAvailable: false });
   } finally {
     requestInFlight = false;
+    updateAlarmSound();
   }
 }
 
