@@ -1,0 +1,27 @@
+name: forcecontrol-monitor
+services:
+  dashboard:
+    image: ${DASHBOARD_IMAGE:-ghcr.io/springsunx/forcecontrol-monitor:main}
+    restart: unless-stopped
+    init: true
+    network_mode: bridge
+    read_only: true
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    ports:
+      - "${WEB_BIND:-127.0.0.1}:8786:8786"
+    environment:
+      SOURCE_HOST: ${SOURCE_HOST:?Set the Win7 IP in .env}
+      SOURCE_PORT: ${SOURCE_PORT:-8787}
+      SITE_NAME: ${SITE_NAME:-力控 CEMS}
+      NODE_EXTRA_CA_CERTS: /run/secrets/source_ca
+    secrets:
+      - source_token
+      - source_ca
+secrets:
+  source_token:
+    file: ${SOURCE_TOKEN_PATH:-./source-token.txt}
+  source_ca:
+    file: ${SOURCE_CA_PATH:-./source-ca.pem}

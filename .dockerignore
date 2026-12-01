@@ -1,0 +1,5 @@
+*
+!dashboard/
+!dashboard/server.js
+!dashboard/public/
+!dashboard/public/**

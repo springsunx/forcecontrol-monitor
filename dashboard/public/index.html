@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="description" content="力控 CEMS 废气排放及烟气参数网页监控">
+  <title>废气排放在线监控</title>
+  <link rel="stylesheet" href="/styles.css">
+  <script src="/dashboard.js" defer></script>
+</head>
+<body>
+  <header class="masthead">
+    <div class="shell masthead-inner">
+      <div>
+        <p class="site-name" id="site-name">力控 CEMS</p>
+        <h1>废气排放在线监控</h1>
+      </div>
+      <div class="connection">
+        <div id="status" class="status" data-state="connecting" role="status"><span class="status-dot"></span><span id="status-text">正在连接</span></div>
+        <div class="timestamp"><span>最近采集</span> <time id="sample-time">—</time></div>
+      </div>
+    </div>
+  </header>
+  <main class="shell">
+    <p id="status-message" class="notice" hidden></p>
+    <div class="top-grid">
+      <section class="panel" aria-labelledby="pollutants-title">
+        <div class="panel-heading">
+          <h2 id="pollutants-title">污染物浓度</h2>
+          <span class="unit">mg/m³</span>
+        </div>
+        <div class="table-wrapper">
+          <table aria-label="污染物浓度，单位毫克每立方米">
+            <thead><tr><th scope="col">污染物</th><th scope="col">测量值</th><th scope="col">标干值</th><th scope="col">折算值</th></tr></thead>
+            <tbody>
+              <tr><th scope="row">总烃</th><td class="primary" data-reading="thcMeasured">—</td><td data-reading="thcStandard">—</td><td data-reading="thcConverted">—</td></tr>
+              <tr><th scope="row">甲烷</th><td class="primary" data-reading="methaneMeasured">—</td><td data-reading="methaneStandard">—</td><td data-reading="methaneConverted">—</td></tr>
+              <tr><th scope="row">非甲烷总烃</th><td class="primary" data-reading="nmhcMeasured">—</td><td data-reading="nmhcStandard">—</td><td data-reading="nmhcConverted">—</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+      <section class="panel" aria-labelledby="flue-title">
+        <div class="panel-heading"><h2 id="flue-title">烟气参数</h2></div>
+        <dl class="metrics">
+          <div class="metric"><dt>烟气温度</dt><dd><span data-reading="temperature">—</span><span class="unit">°C</span></dd></div>
+          <div class="metric"><dt>烟气流速</dt><dd><span data-reading="velocity">—</span><span class="unit">m/s</span></dd></div>
+          <div class="metric"><dt>烟气压强</dt><dd><span data-reading="pressure">—</span><span class="unit">kPa</span></dd></div>
+          <div class="metric"><dt>烟气流量</dt><dd><span data-reading="flow">—</span><span class="unit">Nm³/h</span></dd></div>
+          <div class="metric"><dt>含氧量</dt><dd><span data-reading="oxygen">—</span><span class="unit">%</span></dd></div>
+          <div class="metric"><dt>烟气湿度</dt><dd><span data-reading="humidity">—</span><span class="unit">%</span></dd></div>
+        </dl>
+      </section>
+    </div>
+    <section class="panel trend-panel" aria-labelledby="trend-title">
+      <div class="panel-heading trend-heading">
+        <div><h2 id="trend-title">测量值趋势</h2><p class="chart-subtitle"><span id="minute-window">本小时</span> · <span id="minute-current">截至当前</span> · 分钟均值 · mg/m³ · 北京时间</p></div>
+        <div class="legend" aria-label="显示或隐藏趋势曲线">
+          <button type="button" class="series" data-series="0" aria-pressed="true"><span class="swatch thc"></span>总烃</button>
+          <button type="button" class="series" data-series="1" aria-pressed="true"><span class="swatch methane"></span>甲烷</button>
+          <button type="button" class="series" data-series="2" aria-pressed="true"><span class="swatch nmhc"></span>非甲烷总烃</button>
+          <button type="button" class="series" id="average-series" aria-pressed="true"><span class="swatch average"></span>非甲烷总烃本小时均值 <span id="average-value">—</span></button>
+        </div>
+      </div>
+      <div class="chart-box minute-chart">
+        <canvas id="chart" role="img" aria-label="总烃、甲烷和非甲烷总烃从本小时整点到当前分钟的均值曲线"></canvas>
+        <p id="chart-empty" class="chart-empty">暂无分钟历史数据</p>
+      </div>
+    </section>
+    <section class="panel trend-panel hourly-panel" aria-labelledby="hourly-title">
+      <div class="panel-heading">
+        <div><h2 id="hourly-title">非甲烷总烃小时统计</h2><p class="chart-subtitle">最近 12 个整小时 · 浓度均值 · mg/m³ · 北京时间</p></div>
+      </div>
+      <div class="chart-scroll" tabindex="0" role="region" aria-label="小时曲线与排放速率">
+        <div class="chart-content">
+          <div class="chart-box">
+            <canvas id="hour-chart" role="img" aria-label="非甲烷总烃最近 12 个整小时的测量值均值曲线"></canvas>
+            <p id="hour-chart-empty" class="chart-empty">暂无小时历史数据</p>
+          </div>
+          <ol id="hour-slots" class="hour-axis" aria-describedby="hour-rate-caption"></ol>
+        </div>
+      </div>
+      <p id="hour-rate-caption" class="chart-caption">非甲烷总烃平均排放速率（kg/h）<span class="scroll-hint">向右滑动查看更早时段</span></p>
+    </section>
+    <footer><span>力控实时数据库 · 约每 2 秒更新</span><button type="button" id="refresh">立即刷新</button></footer>
+  </main>
+</body>
+</html>

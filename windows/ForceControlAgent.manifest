@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
+  <assemblyIdentity name="ForceControl.MonitorAgent" version="1.0.0.0" processorArchitecture="x86" type="win32" />
+  <file name="DbCommOcx.ocx">
+    <comClass clsid="{82192883-43C6-441F-A7C4-4A75B0E8CED5}" threadingModel="Apartment" />
+  </file>
+</assembly>

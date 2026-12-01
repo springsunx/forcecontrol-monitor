@@ -1,0 +1,8 @@
+{
+  "BindAddress": "127.0.0.1",
+  "Port": 8787,
+  "UseHttps": true,
+  "TokenFile": "source-token.txt",
+  "NormalDataFlag": 0,
+  "MinimumSecondsPerMinute": 45
+}
