@@ -9,12 +9,17 @@ const alarmStatus = document.querySelector("#alarm-status");
 const alarmSoundButton = document.querySelector("#alarm-sound");
 const alarmAudioHint = document.querySelector("#alarm-audio-hint");
 const alarmSettings = document.querySelector("#alarm-settings");
+const alarmSettingsButton = document.querySelector("#alarm-settings-open");
 const alarmShortInput = document.querySelector("#alarm-short");
 const alarmLongInput = document.querySelector("#alarm-long");
 const alarmSettingsError = document.querySelector("#alarm-settings-error");
 const alarmSaveButton = document.querySelector("#alarm-settings-save");
 const sampleTime = document.querySelector("#sample-time");
 const refreshButton = document.querySelector("#refresh");
+const dashboard = document.querySelector("main");
+const fillWidthButton = document.querySelector("#fill-width");
+const desktopViewport = matchMedia("(min-width: 821px)");
+const desktopGutters = parseFloat(getComputedStyle(dashboard).getPropertyValue("--desktop-shell-gutters"));
 const chart = document.querySelector("#chart");
 const empty = document.querySelector("#chart-empty");
 const minuteWindow = document.querySelector("#minute-window");
@@ -335,6 +340,12 @@ function setStatus(state, sampledAt) {
     sampledAt ? "连接中断，页面显示最近一次收到的读数。" : "暂未收到力控数据，正在尝试重新连接。";
 }
 
+function updateFillWidthButton() {
+  const filled = document.body.hasAttribute("data-fill-width");
+  fillWidthButton.hidden = !desktopViewport.matches ||
+    (!filled && dashboard.offsetWidth + desktopGutters >= document.documentElement.clientWidth);
+}
+
 async function refresh() {
   if (requestInFlight) return;
   requestInFlight = true;
@@ -373,10 +384,16 @@ averageButton.addEventListener("click", () => {
   drawMinuteTrend();
 });
 refreshButton.addEventListener("click", refresh);
+fillWidthButton.addEventListener("click", () => {
+  const filled = document.body.toggleAttribute("data-fill-width");
+  fillWidthButton.textContent = filled ? "恢复宽度" : "铺满";
+  updateFillWidthButton();
+  if (fillWidthButton.hidden) alarmSettingsButton.focus({ preventScroll: true });
+});
 alarmSoundButton.addEventListener("click", toggleAlarmSound);
 document.addEventListener("click", unlockAlarmAudio, true);
 document.addEventListener("keydown", unlockAlarmAudio, true);
-document.querySelector("#alarm-settings-open").addEventListener("click", () => {
+alarmSettingsButton.addEventListener("click", () => {
   alarmShortInput.value = alarm.short;
   alarmLongInput.value = alarm.long;
   showSettingsError("");
@@ -386,6 +403,9 @@ document.querySelector("#alarm-settings-cancel").addEventListener("click", () =>
 document.querySelector("#alarm-settings-form").addEventListener("submit", saveAlarmThresholds);
 new ResizeObserver(drawMinuteTrend).observe(chart);
 new ResizeObserver(drawHourlyTrend).observe(hourChart);
+const layoutObserver = new ResizeObserver(updateFillWidthButton);
+layoutObserver.observe(document.body);
+layoutObserver.observe(dashboard);
 updateMinutes();
 updateHours();
 tryAlarmAudio();

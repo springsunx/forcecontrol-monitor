@@ -9,6 +9,7 @@
   --thc: #007e62;
   --methane: #976207;
   --nmhc: #405ab3;
+  --desktop-shell-gutters: 40px;
 }
 
 * { box-sizing: border-box; }
@@ -26,9 +27,9 @@ h1 { margin: 0; font-size: clamp(1.7rem, 3.25vw, 2.65rem); font-weight: 750; let
 .status[data-state="offline"] { background: #5b332a; color: #ffd1c5; }
 .timestamp { color: #d2e4df; font-size: .79rem; white-space: nowrap; }
 .alarm-controls { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.alarm-control { min-height: 27px; padding: 3px 8px; border: 1px solid #ffffff70; border-radius: 6px; background: #ffffff14; color: #fff; font-size: .76rem; white-space: nowrap; cursor: pointer; }
-.alarm-control:hover { background: #ffffff2a; }
-.alarm-control:focus-visible { outline-color: #fff; }
+.header-control { min-height: 27px; padding: 3px 8px; border: 1px solid #ffffff70; border-radius: 6px; background: #ffffff14; color: #fff; font-size: .76rem; white-space: nowrap; cursor: pointer; }
+.header-control:hover { background: #ffffff2a; }
+.header-control:focus-visible { outline-color: #fff; }
 #alarm-sound { min-width: 64px; }
 #alarm-status { color: #fff; border: 1px solid #ffffff8c; border-radius: 5px; padding: 4px 7px; font-size: .75rem; font-weight: 700; }
 #alarm-audio-hint { color: #fff2ee; font-size: .75rem; white-space: nowrap; }
@@ -109,9 +110,13 @@ button:focus-visible { outline: 2px solid #006c56; outline-offset: 2px; }
 .scroll-hint { display: none; }
 footer { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 12px; color: var(--muted); font-size: .78rem; }
 
+@media (min-width: 821px) {
+  body[data-fill-width] .shell { width: calc(100% - var(--desktop-shell-gutters)); }
+}
+
 @media (min-width: 821px) and (min-height: 540px) {
   body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; }
-  .shell { width: min(1480px, calc(100% - 40px)); }
+  .shell { width: min(1480px, calc(100% - var(--desktop-shell-gutters))); }
   .masthead { border-bottom-width: 3px; }
   .masthead-inner { min-height: clamp(58px, 8.6vh, 92px); gap: 16px; }
   .site-name { margin-bottom: 4px; font-size: .78rem; }
