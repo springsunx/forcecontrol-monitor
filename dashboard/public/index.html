@@ -29,7 +29,15 @@
     </div>
   </header>
   <main class="shell">
-    <p id="status-message" class="notice" hidden></p>
+    <div id="disconnect-notice" class="notice disconnect-notice" role="alert" hidden>
+      <span class="disconnect-icon" aria-hidden="true">!</span>
+      <div class="disconnect-details">
+        <strong class="disconnect-title">连接中断</strong>
+        <span id="disconnect-message"></span>
+        <span id="disconnect-last-sample" hidden>最后收到 <time id="disconnect-sample-time"></time></span>
+      </div>
+    </div>
+    <p id="status-message" class="notice" hidden>部分点位暂未返回，缺失读数以横线显示。</p>
     <div class="top-grid">
       <section class="panel" aria-labelledby="pollutants-title">
         <div class="panel-heading">

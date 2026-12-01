@@ -4,7 +4,11 @@ const readings = [...document.querySelectorAll("[data-reading]")];
 const siteName = document.querySelector("#site-name");
 const statusBox = document.querySelector("#status");
 const statusText = document.querySelector("#status-text");
-const notice = document.querySelector("#status-message");
+const partialNotice = document.querySelector("#status-message");
+const disconnectNotice = document.querySelector("#disconnect-notice");
+const disconnectMessage = document.querySelector("#disconnect-message");
+const disconnectLastSample = document.querySelector("#disconnect-last-sample");
+const disconnectSampleTime = document.querySelector("#disconnect-sample-time");
 const alarmStatus = document.querySelector("#alarm-status");
 const alarmSoundButton = document.querySelector("#alarm-sound");
 const alarmAudioHint = document.querySelector("#alarm-audio-hint");
@@ -332,12 +336,25 @@ function drawTrend(canvas, placeholder, points, visibleSeries, { minuteAxis = nu
 }
 
 function setStatus(state, sampledAt) {
-  statusBox.dataset.state = state;
-  statusText.textContent = { live: "实时连接", partial: "部分点位缺失", connecting: "正在连接", offline: "数据已离线" }[state];
-  document.body.dataset.stale = String(state === "offline");
-  notice.hidden = state !== "offline" && state !== "partial";
-  notice.textContent = state === "partial" ? "部分点位暂未返回，缺失读数以横线显示。" :
-    sampledAt ? "连接中断，页面显示最近一次收到的读数。" : "暂未收到力控数据，正在尝试重新连接。";
+  const offline = state === "offline";
+  if (statusBox.dataset.state !== state) {
+    statusBox.dataset.state = state;
+    statusText.textContent = { live: "实时连接", partial: "部分点位缺失", connecting: "正在连接", offline: "连接中断" }[state];
+  }
+  document.body.dataset.stale = String(offline);
+  partialNotice.hidden = state !== "partial";
+  if (offline) {
+    const lastSample = Date.parse(sampledAt);
+    const hasSample = Number.isFinite(lastSample);
+    const message = hasSample ? "当前显示缓存读数" : "尚未收到采集数据，正在重连";
+    if (disconnectMessage.textContent !== message) disconnectMessage.textContent = message;
+    if (hasSample && disconnectSampleTime.dateTime !== sampledAt) {
+      disconnectSampleTime.dateTime = sampledAt;
+      disconnectSampleTime.textContent = clockTime.format(lastSample);
+    }
+    disconnectLastSample.hidden = !hasSample;
+  }
+  disconnectNotice.hidden = !offline;
 }
 
 function updateFillWidthButton() {
