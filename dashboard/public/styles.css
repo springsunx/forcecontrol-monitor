@@ -119,23 +119,26 @@ footer { display: flex; align-items: center; justify-content: space-between; mar
   .connection { display: flex; align-items: center; justify-content: flex-end; flex-wrap: wrap; gap: 6px 10px; }
   .status { min-height: 27px; padding: 4px 10px; }
 
-  main { display: flex; min-height: 0; flex-direction: column; gap: 10px; padding-block: 10px 8px; }
-  .notice { flex: none; margin: 0; padding: 5px 12px; font-size: .79rem; }
-  .top-grid { flex: none; gap: 10px; }
+  main { display: grid; min-height: 0; grid-template-rows: repeat(3, minmax(0, 1fr)) auto; gap: 10px; padding-block: 10px 8px; }
+  main:has(> .notice:not([hidden])) { grid-template-rows: auto repeat(3, minmax(0, 1fr)) auto; }
+  .notice { margin: 0; padding: 5px 12px; font-size: .79rem; }
+  .top-grid { gap: 10px; }
   .panel { border-radius: 12px; }
   .panel-heading { flex: none; padding: 10px 18px 7px; }
   h2 { font-size: 1rem; }
-  .table-wrapper { padding: 0 18px 4px; }
+  .top-grid > .panel { display: flex; flex-direction: column; }
+  .table-wrapper { flex: 1; min-height: 0; padding: 0 18px 4px; }
+  table { height: 100%; }
   thead th { height: 25px; }
-  tbody tr { height: clamp(29px, 4.65vh, 43px); }
+  tbody tr { height: auto; }
   tbody td { font-size: 1.02rem; }
   .primary { font-size: 1.45rem; }
-  .top-grid > .panel:last-child { display: flex; flex-direction: column; }
   .metrics { flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; margin: 0 18px 4px; }
+  .metric { display: flex; flex-direction: column; justify-content: center; }
   .metric, .metric:nth-child(even) { padding: 5px 0; }
   .metric dd { margin-top: 2px; font-size: clamp(1.04rem, 2.2vh, 1.3rem); }
 
-  .trend-panel { display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; margin-top: 0; }
+  .trend-panel { display: flex; flex-direction: column; margin-top: 0; }
   .chart-subtitle { margin-top: 3px; }
   .series, #refresh { padding-block: 4px; }
   .minute-chart { flex: 1; min-height: 0; height: auto; margin: 0 16px 4px; }
@@ -148,7 +151,22 @@ footer { display: flex; align-items: center; justify-content: space-between; mar
   .hour-axis { flex: none; padding-bottom: 2px; }
   .hour-slot { gap: 2px; }
   .chart-caption { position: absolute; top: 12px; right: 18px; margin: 0; }
-  footer { flex: none; margin-top: 0; }
+  footer { margin-top: 0; }
+}
+
+@media (min-width: 821px) and (min-height: 540px) and (max-height: 650px) {
+  .panel-heading { padding-block: 6px 4px; }
+  .table-wrapper { padding-bottom: 2px; }
+  table { line-height: 1.2; }
+  thead th { height: 18px; }
+  tbody td { font-size: .92rem; }
+  .primary { font-size: 1.18rem; }
+  .metric, .metric:nth-child(even) { padding-block: 3px; }
+  .metric dd { font-size: 1rem; }
+  .trend-heading .chart-subtitle { white-space: nowrap; }
+  .legend { justify-content: flex-end; gap: 4px; }
+  .series { padding-inline: 6px; }
+  .chart-caption { top: 8px; }
 }
 
 @media (max-width: 820px) {
