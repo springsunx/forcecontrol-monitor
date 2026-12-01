@@ -22,6 +22,7 @@ const minuteCurrent = document.querySelector("#minute-current");
 const averageButton = document.querySelector("#average-series");
 const averageValue = document.querySelector("#average-value");
 const hourChart = document.querySelector("#hour-chart");
+const hourYAxis = document.querySelector("#hour-y-axis");
 const hourEmpty = document.querySelector("#hour-chart-empty");
 const hourSlots = document.querySelector("#hour-slots");
 const hourScroller = document.querySelector(".chart-scroll");
@@ -212,14 +213,14 @@ function drawMinuteTrend() {
   const average = concentrations.length ? concentrations.reduce((sum, value) => sum + value, 0) / concentrations.length : null;
   averageButton.disabled = average === null;
   averageValue.textContent = average?.toFixed(2) ?? "—";
-  drawTrend(chart, empty, minutes, series, { start: minuteStart, average: showAverage ? average : null });
+  drawTrend(chart, empty, minutes, series, { minuteAxis: { start: minuteStart, average: showAverage ? average : null } });
 }
 
 function drawHourlyTrend() {
-  drawTrend(hourChart, hourEmpty, hours, hourlySeries);
+  drawTrend(hourChart, hourEmpty, hours, hourlySeries, { yAxis: hourYAxis });
 }
 
-function drawTrend(canvas, placeholder, points, visibleSeries, minuteAxis = null) {
+function drawTrend(canvas, placeholder, points, visibleSeries, { minuteAxis = null, yAxis = null } = {}) {
   const size = canvas.getBoundingClientRect();
   if (!size.width || !size.height) return;
   const scale = window.devicePixelRatio || 1;
@@ -228,9 +229,10 @@ function drawTrend(canvas, placeholder, points, visibleSeries, minuteAxis = null
   const context = canvas.getContext("2d");
   context.scale(scale, scale);
   const chartStyle = getComputedStyle(canvas);
-  const left = parseFloat(chartStyle.getPropertyValue("--axis-left"));
+  const axisWidth = parseFloat(chartStyle.getPropertyValue("--axis-left"));
+  const left = yAxis ? 0 : axisWidth;
   const right = size.width - parseFloat(chartStyle.getPropertyValue("--axis-right"));
-  const top = 13;
+  const top = minuteAxis ? 13 : 24;
   const bottom = size.height - (minuteAxis ? 27 : 8);
   const average = minuteAxis?.average;
   const slots = minuteAxis ? hourMs / minuteMs : points.length;
@@ -241,10 +243,18 @@ function drawTrend(canvas, placeholder, points, visibleSeries, minuteAxis = null
   const x = position => left + position / slots * (right - left);
   const y = value => bottom - (value - low) / (high - low) * (bottom - top);
 
-  context.font = "11px system-ui, sans-serif";
-  context.fillStyle = "#536b61";
+  let axisContext = context;
+  if (yAxis) {
+    yAxis.style.height = `${size.height}px`;
+    yAxis.width = Math.round(axisWidth * scale);
+    yAxis.height = canvas.height;
+    axisContext = yAxis.getContext("2d");
+    axisContext.scale(scale, scale);
+  }
+  axisContext.font = "11px system-ui, sans-serif";
+  axisContext.fillStyle = "#536b61";
+  axisContext.textAlign = "right";
   context.strokeStyle = "#e1ebe6";
-  context.textAlign = "right";
   const ySteps = size.height < 112 ? 2 : size.height < 156 ? 3 : 4;
   for (let i = 0; i <= ySteps; i++) {
     const reading = low + (high - low) * i / ySteps;
@@ -253,7 +263,7 @@ function drawTrend(canvas, placeholder, points, visibleSeries, minuteAxis = null
     context.moveTo(left, position);
     context.lineTo(right, position);
     context.stroke();
-    if (visibleValues.length) context.fillText(reading.toFixed(2), left - 7, position + 4);
+    if (visibleValues.length) axisContext.fillText(reading.toFixed(2), axisWidth - 7, position + 4);
   }
 
   if (minuteAxis?.start != null) {
@@ -289,17 +299,23 @@ function drawTrend(canvas, placeholder, points, visibleSeries, minuteAxis = null
     points.forEach(({ values }, index) => {
       const value = values[i];
       if (!Number.isFinite(value)) { previous = false; return; }
-      const point = [x(index + .5), y(value)];
-      if (!previous) context.moveTo(...point);
-      else context.lineTo(...point);
+      const px = x(index + .5);
+      const py = y(value);
+      if (!previous) context.moveTo(px, py);
+      else context.lineTo(px, py);
       previous = true;
-      markers.push(point);
+      markers.push({ px, py, value });
     });
     context.stroke();
-    for (const point of minuteAxis ? markers.slice(-1) : markers) {
+    for (const { px, py } of minuteAxis ? markers.slice(-1) : markers) {
       context.beginPath();
-      context.arc(...point, 3, 0, 2 * Math.PI);
+      context.arc(px, py, 3, 0, 2 * Math.PI);
       context.fill();
+    }
+    if (!minuteAxis) {
+      context.font = "11px system-ui, sans-serif";
+      context.textAlign = "center";
+      for (const { px, py, value } of markers) context.fillText(value.toFixed(2), px, py - 8);
     }
   });
 

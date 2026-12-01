@@ -91,15 +91,17 @@ button:focus-visible { outline: 2px solid #006c56; outline-offset: 2px; }
 .nmhc { background: var(--nmhc); }
 .swatch.average { width: 15px; height: 0; flex-basis: 15px; border-top: 2px dashed var(--nmhc); border-radius: 0; }
 #average-value { color: var(--nmhc); font-weight: 650; font-variant-numeric: tabular-nums; }
+.hourly-chart { position: relative; margin-inline: 22px; padding-left: var(--axis-left); }
+#hour-y-axis { position: absolute; top: 0; left: 0; width: var(--axis-left); height: 0; }
 .chart-scroll { overflow-x: auto; direction: rtl; }
 .chart-scroll:focus-visible { outline: 2px solid #006c56; outline-offset: -2px; }
-.chart-content { direction: ltr; min-width: 690px; margin-inline: 22px; }
+.chart-content { direction: ltr; min-width: calc(690px - var(--axis-left)); }
 .chart-box { position: relative; height: 222px; }
 .chart-box canvas { display: block; width: 100%; height: 100%; }
 .minute-chart { height: 244px; margin: 0 22px 12px; }
 .hourly-panel .chart-box { height: 172px; }
 .chart-empty { position: absolute; inset: 40% 0 auto; margin: 0; text-align: center; color: var(--muted); font-size: .84rem; }
-.hour-axis { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0 var(--axis-right) 5px var(--axis-left); }
+.hour-axis { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0 var(--axis-right) 5px 0; }
 .hour-slot { display: grid; justify-items: center; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hour-slot time { margin: 0; color: var(--muted); font-size: .73rem; }
 .hour-rate { color: var(--nmhc); font-size: .77rem; font-weight: 650; }
@@ -137,8 +139,9 @@ footer { display: flex; align-items: center; justify-content: space-between; mar
   .chart-subtitle { margin-top: 3px; }
   .series, #refresh { padding-block: 4px; }
   .minute-chart { flex: 1; min-height: 0; height: auto; margin: 0 16px 4px; }
-  .chart-scroll { flex: 1; min-height: 0; }
-  .chart-content { display: flex; height: 100%; flex-direction: column; margin-inline: 16px; }
+  .hourly-chart { flex: 1; min-height: 0; margin-inline: 16px; }
+  .chart-scroll { height: 100%; }
+  .chart-content { display: flex; height: 100%; flex-direction: column; }
   .hourly-panel { position: relative; }
   .hourly-panel .panel-heading > div { display: flex; align-items: baseline; gap: 12px; }
   .hourly-panel .chart-box { flex: 1; min-height: 0; height: auto; }
@@ -180,7 +183,8 @@ footer { display: flex; align-items: center; justify-content: space-between; mar
   .metric { padding-block: 8px; }
   .metric dd { margin-top: 4px; }
   .trend-heading { align-items: flex-start; flex-direction: column; }
-  .chart-content { min-width: 740px; margin-inline: 10px; }
+  .hourly-chart { margin-inline: 10px; }
+  .chart-content { min-width: calc(740px - var(--axis-left)); }
   .minute-chart { margin-inline: 10px; height: 195px; }
   .hourly-panel .chart-box { height: 148px; }
   .chart-caption { margin-inline: 14px; }
