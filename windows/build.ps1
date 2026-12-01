@@ -34,8 +34,9 @@ if ($RunTests) {
         Set-Content -LiteralPath (Join-Path $probeDirectory 'agent.json') -Value '{}' -Encoding ASCII
         & $compiler @compileOptions "/out:$probe" $probeSource
         if ($LASTEXITCODE -ne 0) { throw 'The launcher test build failed.' }
-        & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $launcher
-        if ($LASTEXITCODE -ne 23) { throw 'The launcher did not preserve the agent exit code after a warning.' }
+        $probeArgs = @('-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f $launcher))
+        $probeRun = Start-Process -FilePath 'powershell.exe' -ArgumentList $probeArgs -WindowStyle Hidden -Wait -PassThru
+        if ($probeRun.ExitCode -ne 23) { throw 'The launcher did not preserve the agent exit code after a warning.' }
         $stdout = [IO.File]::ReadAllText((Join-Path $probeDirectory 'agent.stdout.log')).Trim()
         $stderr = [IO.File]::ReadAllText((Join-Path $probeDirectory 'agent.stderr.log')).Trim()
         if ($stdout -ne 'process continued after warning' -or $stderr -ne 'simulated live collector timeout') {
