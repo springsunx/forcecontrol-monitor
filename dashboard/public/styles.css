@@ -127,16 +127,21 @@ footer { display: flex; align-items: center; justify-content: space-between; mar
   .panel-heading { flex: none; padding: 10px 18px 7px; }
   h2 { font-size: 1rem; }
   .top-grid > .panel { display: flex; flex-direction: column; }
-  .table-wrapper { flex: 1; min-height: 0; padding: 0 18px 4px; }
-  table { height: 100%; }
-  thead th { height: 25px; }
+  .table-wrapper { --table-header-height: 25px; flex: 1; min-height: 0; padding: 0 18px 4px; container-type: size; }
+  table { height: 100%; line-height: 1.15; }
+  thead th { height: var(--table-header-height); }
+  tbody { --reading-row-height: calc((100cqh - var(--table-header-height)) / 3); }
   tbody tr { height: auto; }
-  tbody td { font-size: 1.02rem; }
-  .primary { font-size: 1.45rem; }
-  .metrics { flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; margin: 0 18px 4px; }
-  .metric { display: flex; flex-direction: column; justify-content: center; }
+  tbody th { font-size: clamp(.85rem, min(calc(var(--reading-row-height) * .38), 3cqw), 1.25rem); }
+  tbody td { font-size: clamp(.88rem, min(calc(var(--reading-row-height) * .54), 5.4cqw), 2.5rem); }
+  .primary { font-size: clamp(1.05rem, min(calc(var(--reading-row-height) * .73), 7cqw), 3.5rem); }
+  .metrics { flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); grid-template-rows: repeat(2, minmax(0, 1fr)); column-gap: 10px; margin: 0 18px 4px; }
+  .metric { display: flex; flex-direction: column; justify-content: center; container-type: size; }
   .metric, .metric:nth-child(even) { padding: 5px 0; }
-  .metric dd { margin-top: 2px; font-size: clamp(1.04rem, 2.2vh, 1.3rem); }
+  .metric dt { font-size: clamp(.79rem, min(23cqh, 11cqw), 1.18rem); line-height: 1.15; }
+  .metric dd { flex-wrap: wrap; gap: 0 clamp(4px, 5cqw, 7px); margin-top: 2px; font-size: clamp(1rem, min(47cqh, 21cqw), 3rem); line-height: 1.05; }
+  .metric [data-reading="flow"] { font-size: clamp(.9rem, calc((100cqw - 2.5rem) / 3.25), 1em); }
+  .metric .unit { font-size: clamp(.72rem, min(20cqh, 9cqw), .95rem); }
 
   .trend-panel { display: flex; flex-direction: column; margin-top: 0; }
   .chart-subtitle { margin-top: 3px; }
@@ -156,13 +161,8 @@ footer { display: flex; align-items: center; justify-content: space-between; mar
 
 @media (min-width: 821px) and (min-height: 540px) and (max-height: 650px) {
   .panel-heading { padding-block: 6px 4px; }
-  .table-wrapper { padding-bottom: 2px; }
-  table { line-height: 1.2; }
-  thead th { height: 18px; }
-  tbody td { font-size: .92rem; }
-  .primary { font-size: 1.18rem; }
+  .table-wrapper { --table-header-height: 18px; padding-bottom: 2px; }
   .metric, .metric:nth-child(even) { padding-block: 3px; }
-  .metric dd { font-size: 1rem; }
   .trend-heading .chart-subtitle { white-space: nowrap; }
   .legend { justify-content: flex-end; gap: 4px; }
   .series { padding-inline: 6px; }
