@@ -23,4 +23,30 @@ if ($RunTests) {
     if ($LASTEXITCODE -ne 0) { throw 'The history alignment test build failed.' }
     & $test
     if ($LASTEXITCODE -ne 0) { throw 'The history alignment test failed.' }
+
+    $probeDirectory = Join-Path $destination.FullName ('launcher-test-' + [Guid]::NewGuid().ToString('N'))
+    $launcher = Join-Path $probeDirectory 'Start-ForceControlAgent.ps1'
+    $probe = Join-Path $probeDirectory 'ForceControlAgent.exe'
+    $probeSource = Join-Path (Split-Path -Parent $source) 'tests\LauncherWarningProbe.cs'
+    try {
+        New-Item -ItemType Directory -Path $probeDirectory | Out-Null
+        Copy-Item -LiteralPath (Join-Path $source 'Start-ForceControlAgent.ps1') -Destination $launcher
+        Set-Content -LiteralPath (Join-Path $probeDirectory 'agent.json') -Value '{}' -Encoding ASCII
+        & $compiler @compileOptions "/out:$probe" $probeSource
+        if ($LASTEXITCODE -ne 0) { throw 'The launcher test build failed.' }
+        & powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File $launcher
+        if ($LASTEXITCODE -ne 23) { throw 'The launcher did not preserve the agent exit code after a warning.' }
+        $stdout = [IO.File]::ReadAllText((Join-Path $probeDirectory 'agent.stdout.log')).Trim()
+        $stderr = [IO.File]::ReadAllText((Join-Path $probeDirectory 'agent.stderr.log')).Trim()
+        if ($stdout -ne 'process continued after warning' -or $stderr -ne 'simulated live collector timeout') {
+            throw 'The launcher did not separate agent output and warnings.'
+        }
+        Write-Output 'Launcher warning regression test passed.'
+    } finally {
+        foreach ($name in @('Start-ForceControlAgent.ps1','ForceControlAgent.exe','agent.json','agent.stdout.log','agent.stderr.log')) {
+            $file = Join-Path $probeDirectory $name
+            if (Test-Path -LiteralPath $file) { Remove-Item -LiteralPath $file }
+        }
+        if (Test-Path -LiteralPath $probeDirectory) { Remove-Item -LiteralPath $probeDirectory }
+    }
 }

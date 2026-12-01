@@ -47,6 +47,7 @@ jobs:
           path: |
             windows/bin/ForceControlAgent.exe
             windows/agent.example.json
+            windows/Start-ForceControlAgent.ps1
           if-no-files-found: error
 
   publish:

@@ -25,7 +25,8 @@ Win7 采集端通过力控 DBCOM 接口只读访问实时和历史数据库。Do
    netsh http add urlacl url=https://WIN7_IP:8787/ user=MACHINE\Account
    ```
 
-6. 用正在运行力控的 Windows 账户启动 `ForceControlAgent.exe`。需要自动启动时，在任务计划程序中设置为该用户登录时运行，选择「仅当用户登录时运行」。Win7 重启后需登录采集账户，远程桌面断开时保留该会话。
+6. 将 `Start-ForceControlAgent.ps1` 放到采集端目录，用正在运行力控的 Windows 账户执行 `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File Start-ForceControlAgent.ps1`。启动脚本将输出和采集警告分别写入 `agent.stdout.log` 和 `agent.stderr.log`，并返回采集程序的退出码。单次采集超时由采集程序自动重试。
+7. 在任务计划程序中设置为「仅当用户登录时运行」，添加该用户登录时的触发器，以及每隔 1 分钟无限期重复的定时触发器。在任务已运行时选择「不启动新实例」。Win7 重启后需登录采集账户，远程桌面断开时保留该会话。
 
 采集端提供 `GET /api/v1/live` 和 `GET /api/v1/history`，需要 `Authorization: Bearer <token>`。实时和历史使用独立采集进程。Docker 连接 HTTPS 时验证证书和主机 IP。
 
