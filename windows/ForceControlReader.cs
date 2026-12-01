@@ -13,6 +13,7 @@ internal sealed class ForceControlReader : IDisposable
     private const string Unit1 = @"Area1\Unit1\";
     private const string Unit2 = @"Area1\Unit2\";
     private static readonly TimeSpan StationOffset = TimeSpan.FromHours(8);
+    private static readonly TimeSpan MaximumStatusAge = TimeSpan.FromSeconds(2);
     private const int HistoryHours = 12;
     private const int MinimumMinutesPerHour = 45;
     private static readonly string[,] LivePoints = {
@@ -131,15 +132,14 @@ internal sealed class ForceControlReader : IDisposable
     private void ReadRange(DateTime start, DateTime end, AgentConfig config)
     {
         var length = (int)(end - start).TotalMinutes;
-        var accepted = new HashSet<long>(ReadTrace(Unit1 + "DataFlag.PV", start, end)
-            .Where(sample => sample.Value == config.NormalDataFlag).Select(sample => sample.Time.Ticks));
+        var flags = ReadTrace(Unit1 + "DataFlag.PV", start - MaximumStatusAge, end).ToArray();
         var values = Enumerable.Range(0, length).Select(_ => new double?[HistoryPoints.Length]).ToArray();
         for (var i = 0; i < HistoryPoints.Length; i++)
         {
             var accumulated = new MinuteAccumulator[length];
-            foreach (var sample in ReadTrace(HistoryPoints[i], start, end))
+            var trace = ReadTrace(HistoryPoints[i], start, end);
+            foreach (var sample in SamplesWithNormalStatus(trace, flags, config.NormalDataFlag))
             {
-                if (!accepted.Contains(sample.Time.Ticks)) continue;
                 var minute = (int)(sample.Time - start).TotalMinutes;
                 accumulated[minute].Add(sample.Value, sample.Time.Second);
             }
@@ -147,6 +147,19 @@ internal sealed class ForceControlReader : IDisposable
                 values[minute][i] = accumulated[minute].Average(config.MinimumSecondsPerMinute);
         }
         for (var minute = 0; minute < length; minute++) minuteValues[start.AddMinutes(minute)] = values[minute];
+    }
+
+    internal static IEnumerable<TraceSample> SamplesWithNormalStatus(IEnumerable<TraceSample> trace, IEnumerable<TraceSample> flags, int normalFlag)
+    {
+        // If conflicting markers share a timestamp, reject measurements at that status.
+        var ordered = flags.OrderBy(flag => flag.Time).ThenBy(flag => flag.Value != normalFlag).ToArray();
+        var latest = -1;
+        foreach (var sample in trace.OrderBy(row => row.Time))
+        {
+            while (latest + 1 < ordered.Length && ordered[latest + 1].Time <= sample.Time) latest++;
+            if (latest >= 0 && ordered[latest].Value == normalFlag && sample.Time - ordered[latest].Time <= MaximumStatusAge)
+                yield return sample;
+        }
     }
 
     private IEnumerable<TraceSample> ReadTrace(string point, DateTime start, DateTime end)
@@ -201,7 +214,7 @@ internal sealed class ForceControlReader : IDisposable
         finally { form.Dispose(); }
     }
 
-    private struct TraceSample
+    internal struct TraceSample
     {
         public DateTime Time;
         public double Value;
