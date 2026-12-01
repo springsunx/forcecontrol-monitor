@@ -83,6 +83,47 @@ button:focus-visible { outline: 2px solid #006c56; outline-offset: 2px; }
 .scroll-hint { display: none; }
 footer { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 12px; color: var(--muted); font-size: .78rem; }
 
+@media (min-width: 821px) and (min-height: 540px) {
+  body { display: grid; grid-template-rows: auto minmax(0, 1fr); height: 100dvh; }
+  .shell { width: min(1480px, calc(100% - 40px)); }
+  .masthead { border-bottom-width: 3px; }
+  .masthead-inner { min-height: clamp(58px, 8.6vh, 92px); gap: 16px; }
+  .site-name { margin-bottom: 4px; font-size: .78rem; }
+  h1 { font-size: clamp(1.46rem, 3.5vh, 2.15rem); }
+  .connection { display: flex; align-items: center; gap: 14px; }
+  .status { min-height: 27px; padding: 4px 10px; }
+
+  main { display: flex; min-height: 0; flex-direction: column; gap: 10px; padding-block: 10px 8px; }
+  .notice { flex: none; margin: 0; padding: 5px 12px; font-size: .79rem; }
+  .top-grid { flex: none; gap: 10px; }
+  .panel { border-radius: 12px; }
+  .panel-heading { flex: none; padding: 10px 18px 7px; }
+  h2 { font-size: 1rem; }
+  .table-wrapper { padding: 0 18px 4px; }
+  thead th { height: 25px; }
+  tbody tr { height: clamp(29px, 4.65vh, 43px); }
+  tbody td { font-size: 1.02rem; }
+  .primary { font-size: 1.45rem; }
+  .top-grid > .panel:last-child { display: flex; flex-direction: column; }
+  .metrics { flex: 1; grid-template-columns: repeat(3, minmax(0, 1fr)); column-gap: 10px; margin: 0 18px 4px; }
+  .metric, .metric:nth-child(even) { padding: 5px 0; }
+  .metric dd { margin-top: 2px; font-size: clamp(1.04rem, 2.2vh, 1.3rem); }
+
+  .trend-panel { display: flex; flex: 1 1 0; min-height: 0; flex-direction: column; margin-top: 0; }
+  .chart-subtitle { margin-top: 3px; }
+  .series, #refresh { padding-block: 4px; }
+  .minute-chart { flex: 1; min-height: 0; height: auto; margin: 0 16px 4px; }
+  .chart-scroll { flex: 1; min-height: 0; }
+  .chart-content { display: flex; height: 100%; flex-direction: column; margin-inline: 16px; }
+  .hourly-panel { position: relative; }
+  .hourly-panel .panel-heading > div { display: flex; align-items: baseline; gap: 12px; }
+  .hourly-panel .chart-box { flex: 1; min-height: 0; height: auto; }
+  .hour-axis { flex: none; padding-bottom: 2px; }
+  .hour-slot { gap: 2px; }
+  .chart-caption { position: absolute; top: 12px; right: 18px; margin: 0; }
+  footer { flex: none; margin-top: 0; }
+}
+
 @media (max-width: 820px) {
   .shell { width: calc(100% - 36px); }
   .top-grid { grid-template-columns: 1fr; gap: 15px; }
@@ -95,19 +136,25 @@ footer { display: flex; align-items: center; justify-content: space-between; mar
 
 @media (max-width: 500px) {
   .shell { width: calc(100% - 24px); }
-  .masthead-inner { min-height: 0; padding-block: 22px; display: grid; gap: 18px; }
-  .site-name { margin-bottom: 8px; }
-  .connection { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 12px; }
+  .masthead-inner { min-height: 0; padding-block: 13px; display: grid; gap: 10px; }
+  .site-name { margin-bottom: 5px; font-size: .81rem; }
+  h1 { font-size: 1.58rem; }
+  .connection { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
+  .status { min-height: 27px; padding: 4px 10px; }
   .timestamp { font-size: .72rem; }
-  main { padding-top: 14px; }
-  .panel-heading { padding: 16px 14px 11px; }
+  main { padding-top: 10px; }
+  .top-grid { gap: 12px; }
+  .panel-heading { padding: 13px 14px 8px; }
   .table-wrapper { padding-inline: 14px; }
   th, td { padding-inline: 5px; }
-  tbody tr { height: 56px; }
+  thead th { height: 28px; }
+  tbody tr { height: 44px; }
   tbody th { font-size: .78rem; }
   tbody td { font-size: .91rem; }
   .primary { font-size: 1.23rem; }
-  .metrics { margin-inline: 14px; }
+  .metrics { margin: 0 14px 10px; }
+  .metric { padding-block: 8px; }
+  .metric dd { margin-top: 4px; }
   .trend-heading { align-items: flex-start; flex-direction: column; }
   .chart-content { min-width: 740px; margin-inline: 10px; }
   .minute-chart { margin-inline: 10px; height: 195px; }

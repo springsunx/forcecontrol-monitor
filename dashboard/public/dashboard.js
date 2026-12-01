@@ -123,8 +123,9 @@ function drawTrend(canvas, placeholder, points, visibleSeries, minuteAxis = null
   context.fillStyle = "#536b61";
   context.strokeStyle = "#e1ebe6";
   context.textAlign = "right";
-  for (let i = 0; i <= 4; i++) {
-    const reading = low + (high - low) * i / 4;
+  const ySteps = size.height < 112 ? 2 : size.height < 156 ? 3 : 4;
+  for (let i = 0; i <= ySteps; i++) {
+    const reading = low + (high - low) * i / ySteps;
     const position = y(reading);
     context.beginPath();
     context.moveTo(left, position);
