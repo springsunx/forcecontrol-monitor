@@ -18,5 +18,8 @@ source-ca.pem
 *.dic
 *.log
 *.zip
+*.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
 bin/
 node_modules/

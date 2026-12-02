@@ -1,0 +1,27 @@
+# Win7 Modbus RTU 独立采集
+
+采集器通过串口读取设备寄存器，提供认证 HTTPS 接口给仓库中的看板。设备读取使用 Modbus 功能码 03 或 04。程序支持查看映射配置和单次读数。
+
+## 构建和启动
+
+在仓库根目录运行以下命令。Win7 使用 32 位的 .NET Framework 采集器和 SQLite DLL。
+
+~~~powershell
+New-Item -ItemType Directory -Force direct/bin | Out-Null
+$compiler = "$env:windir\Microsoft.NET\Framework\v4.0.30319\csc.exe"
+& $compiler /nologo /target:exe /platform:x86 /r:System.Web.Extensions.dll '/out:direct\bin\SerialCollector.exe' 'direct\Program.cs' 'direct\RtuReader.cs' 'direct\DurableStore.cs'
+~~~
+
+1. 下载 [SQLite 的 Windows x86 DLL](https://www.sqlite.org/download.html)，把 `sqlite3.dll` 放在 `SerialCollector.exe` 旁。
+2. 将 `win7.example.json` 复制到程序目录并命名为 `serial.json`。填写真实的 Win7 地址、串口、站号和仪表点位。`Points` 里的 `Address` 使用报文中的零基地址，每个点可设置功能码、格式、字节序、比例和偏移。根据 RS-485 转换器的要求配置 `RtsEnable` 和 `DtrEnable`。
+3. 在同一目录生成一个含 64 个十六进制字符的 `source-token.txt`。按主项目文档配置 HTTPS 证书、URL 权限和防火墙放行。
+4. 执行 `SerialCollector.exe --check serial.json` 校验配置。确认现场串口由单个主站访问后，用 `SerialCollector.exe --probe serial.json` 核对各点位，再执行 `SerialCollector.exe serial.json` 启动采集。
+5. 使用 `compose.win7-direct.yaml` 部署看板。配置 `SOURCE_HOST`、`SOURCE_PORT`、`WEB_BIND`，并在 Docker 主机上放置匹配的令牌和 CA 公钥证书。看板默认发布端口为 `8790`。
+
+## 实时和历史
+
+- `/api/v1/live` 返回内存中的最新成功采样及其时间。`PollMs` 控制读串口的间隔，默认一秒。
+- 每个已完成且收到样本的分钟在 `minute_samples` 保留一行。字段达到 `MinimumSecondsPerMinute` 才生成均值。已存在的秒级 `samples` 可继续参与历史查询。
+- `/api/v1/history` 返回当小时的已完成分钟以及最近 12 个完整小时。每小时至少需要 `MinimumMinutesPerHour` 个有效分钟。已配置的标干浓度会传给看板绘制曲线。
+- 可将已知的排放速率映射到 `nmhcEmissionRate`，或设置 `EmissionRateFromStandardFlow`。后者用非甲烷总烃标干浓度（mg/m³）乘烟气标况流量（Nm³/h），除以 1,000,000 得到 kg/h。字段缺失时数据库使用空值。
+- 把采集器切回原串口程序前，先停止采集器并释放串口与 HTTPS 端口。数据库和原工程可各自保留。
