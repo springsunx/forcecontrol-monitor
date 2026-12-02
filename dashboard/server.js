@@ -9,7 +9,8 @@ const liveFields = [
   "thcMeasured", "thcStandard", "thcConverted", "methaneMeasured", "methaneStandard", "methaneConverted",
   "nmhcMeasured", "nmhcStandard", "nmhcConverted", "oxygen", "temperature", "pressure", "velocity", "flow", "humidity",
 ];
-const minuteFields = ["thcMeasured", "methaneMeasured", "nmhcMeasured"];
+const standardFields = ["thcStandard", "methaneStandard", "nmhcStandard"];
+const minuteFields = ["thcMeasured", "methaneMeasured", "nmhcMeasured", ...standardFields];
 const hourFields = [...minuteFields, "nmhcEmissionRate"];
 const liveMaxAgeMs = 8000;
 const defaultAlarmThresholds = { short: 30, long: 40 };
@@ -127,7 +128,7 @@ function createDashboard(config) {
   const timers = new Set();
   const started = Date.now();
   let live = null;
-  let history = { minuteTrend: [], hourly: [] };
+  let history = { historyBasis: "standard", minuteTrend: [], hourly: [] };
   let thresholds = readAlarmSettings(config.alarmSettingsFile);
   let alarmLevel = "none";
 
@@ -220,9 +221,14 @@ function createDashboard(config) {
       }
     });
     poll("/api/v1/history", 10000, record => {
+      const minuteTrend = historyRows(record.minuteTrend, minuteFields, 60000, 60);
+      const hourly = historyRows(record.hourly, hourFields, 3600000, 12);
+      const sourceRows = [...record.minuteTrend, ...record.hourly];
+      const supportsStandard = sourceRows.some(row => standardFields.some(field => Object.hasOwn(row, field)));
       history = {
-        minuteTrend: historyRows(record.minuteTrend, minuteFields, 60000, 60),
-        hourly: historyRows(record.hourly, hourFields, 3600000, 12),
+        historyBasis: sourceRows.length ? (supportsStandard ? "standard" : "measured") : history.historyBasis,
+        minuteTrend,
+        hourly,
       };
     });
   });

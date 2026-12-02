@@ -58,10 +58,9 @@ main { padding-block: 28px 14px; }
 h2 { margin: 0; font-size: 1.14rem; font-weight: 750; }
 .unit { font-size: .76rem; font-weight: 550; color: var(--muted); white-space: nowrap; }
 .table-wrapper { padding-inline: 24px; }
-table { width: 100%; border-collapse: collapse; text-align: right; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; text-align: center; font-variant-numeric: tabular-nums; }
 th, td { padding: 0 10px; }
 th:first-child { text-align: left; padding-left: 0; }
-th:last-child, td:last-child { padding-right: 0; }
 thead { color: var(--muted); font-size: .8rem; }
 thead th { height: 34px; font-weight: 650; }
 tbody tr { height: 67px; border-top: 1px solid var(--line); }

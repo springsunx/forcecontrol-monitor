@@ -45,27 +45,30 @@ test("the dashboard pulls authenticated live, minute and hourly data through one
     requests.push({ path: request.url, method: request.method, credential: request.headers.authorization });
     const payload = request.url === "/api/v1/live"
       ? { sampledAt: new Date().toISOString(), values: { nmhcMeasured: 1.25, flow: 3000, internal: 14 } }
-      : { minuteTrend: [{ startAt: minute, nmhcMeasured: 1.22 }], hourly: [{ startAt: hour, nmhcMeasured: 1.18, nmhcEmissionRate: 0.00354 }] };
+      : { minuteTrend: [{ startAt: minute, nmhcMeasured: 1.22, nmhcStandard: 1.35 }], hourly: [{ startAt: hour, nmhcMeasured: 1.18, nmhcStandard: 1.31, nmhcEmissionRate: 0.00354 }] };
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(payload));
   }), t);
   const web = await start(createDashboard({ source, token: key, siteName: "CEMS test" }), t);
   const snapshot = await awaitSnapshot(web);
   assert.equal(snapshot.status, "partial");
+  assert.equal(snapshot.historyBasis, "standard");
   assert.equal(snapshot.siteName, "CEMS test");
   assert.equal(snapshot.values.nmhcMeasured, 1.25);
   assert.equal(snapshot.values.methaneMeasured, null);
   assert.equal(Object.hasOwn(snapshot.values, "internal"), false);
   assert.equal(snapshot.minuteTrend[0].startAt, minute);
   assert.equal(snapshot.minuteTrend[0].nmhcMeasured, 1.22);
+  assert.equal(snapshot.minuteTrend[0].nmhcStandard, 1.35);
   assert.equal(snapshot.hourly[0].startAt, hour);
   assert.equal(snapshot.hourly[0].nmhcEmissionRate, 0.00354);
+  assert.equal(snapshot.hourly[0].nmhcStandard, 1.31);
   assert.deepEqual(snapshot.alarm, { level: "none", short: 30, long: 40, dataAvailable: true });
   assert.equal(requests.length, 2);
   assert.ok(requests.every(request => request.method === "GET" && request.credential === `Bearer ${key}`));
   assert.deepEqual(requests.map(request => request.path).sort(), ["/api/v1/history", "/api/v1/live"]);
   const page = await fetch(web);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /非甲烷总烃小时统计/);
+  assert.match(await page.text(), /标干值趋势[\s\S]+非甲烷总烃小时统计[\s\S]+标干浓度均值/);
   assert.equal((await fetch(new URL("/api/ingest", web), { method: "POST" })).status, 405);
 });
 
@@ -80,6 +83,7 @@ test("an old source sample remains available while its status is offline", async
   const web = await start(createDashboard({ source, token: key, siteName: "CEMS test" }), t);
   const snapshot = await awaitSnapshot(web);
   assert.equal(snapshot.status, "offline");
+  assert.equal(snapshot.historyBasis, "measured");
   assert.equal(snapshot.sampledAt, sampledAt);
   assert.equal(snapshot.values.nmhcMeasured, 99);
   assert.deepEqual(snapshot.alarm, { level: "none", short: 30, long: 40, dataAvailable: false });

@@ -48,9 +48,9 @@
           <table aria-label="污染物浓度，单位毫克每立方米">
             <thead><tr><th scope="col">污染物</th><th scope="col">测量值</th><th scope="col">标干值</th><th scope="col">折算值</th></tr></thead>
             <tbody>
-              <tr><th scope="row">总烃</th><td class="primary" data-reading="thcMeasured">—</td><td data-reading="thcStandard">—</td><td data-reading="thcConverted">—</td></tr>
-              <tr><th scope="row">甲烷</th><td class="primary" data-reading="methaneMeasured">—</td><td data-reading="methaneStandard">—</td><td data-reading="methaneConverted">—</td></tr>
-              <tr><th scope="row">非甲烷总烃</th><td class="primary" data-reading="nmhcMeasured">—</td><td data-reading="nmhcStandard">—</td><td data-reading="nmhcConverted">—</td></tr>
+              <tr><th scope="row">总烃</th><td data-reading="thcMeasured">—</td><td class="primary" data-reading="thcStandard">—</td><td data-reading="thcConverted">—</td></tr>
+              <tr><th scope="row">甲烷</th><td data-reading="methaneMeasured">—</td><td class="primary" data-reading="methaneStandard">—</td><td data-reading="methaneConverted">—</td></tr>
+              <tr><th scope="row">非甲烷总烃</th><td data-reading="nmhcMeasured">—</td><td class="primary" data-reading="nmhcStandard">—</td><td data-reading="nmhcConverted">—</td></tr>
             </tbody>
           </table>
         </div>
@@ -69,7 +69,7 @@
     </div>
     <section class="panel trend-panel" aria-labelledby="trend-title">
       <div class="panel-heading trend-heading">
-        <div><h2 id="trend-title">测量值趋势</h2><p class="chart-subtitle"><span id="minute-window">本小时</span> · <span id="minute-current">截至当前</span> · 分钟均值 · mg/m³ · 北京时间</p></div>
+        <div><h2 id="trend-title">标干值趋势</h2><p class="chart-subtitle"><span id="minute-window">本小时</span> · <span id="minute-current">截至当前</span> · 分钟均值 · mg/m³ · 北京时间</p></div>
         <div class="legend" aria-label="显示或隐藏趋势曲线">
           <button type="button" class="series" data-series="0" aria-pressed="true"><span class="swatch thc"></span>总烃</button>
           <button type="button" class="series" data-series="1" aria-pressed="true"><span class="swatch methane"></span>甲烷</button>
@@ -78,20 +78,20 @@
         </div>
       </div>
       <div class="chart-box minute-chart">
-        <canvas id="chart" role="img" aria-label="总烃、甲烷和非甲烷总烃从本小时整点到当前分钟的均值曲线"></canvas>
+        <canvas id="chart" role="img" aria-label="总烃、甲烷和非甲烷总烃从本小时整点到当前分钟的标干值均值曲线"></canvas>
         <p id="chart-empty" class="chart-empty">暂无分钟历史数据</p>
       </div>
     </section>
     <section class="panel trend-panel hourly-panel" aria-labelledby="hourly-title">
       <div class="panel-heading">
-        <div><h2 id="hourly-title">非甲烷总烃小时统计</h2><p class="chart-subtitle">最近 12 个整小时 · 浓度均值 · mg/m³ · 北京时间</p></div>
+        <div><h2 id="hourly-title">非甲烷总烃小时统计</h2><p class="chart-subtitle">最近 12 个整小时 · <span id="hourly-concentration-label">标干浓度均值</span> · mg/m³ · 北京时间</p></div>
       </div>
       <div class="hourly-chart">
         <canvas id="hour-y-axis" aria-hidden="true"></canvas>
         <div class="chart-scroll" tabindex="0" role="region" aria-label="小时曲线与排放速率">
           <div class="chart-content">
             <div class="chart-box">
-              <canvas id="hour-chart" role="img" aria-label="非甲烷总烃最近 12 个整小时的测量值均值曲线"></canvas>
+              <canvas id="hour-chart" role="img" aria-label="非甲烷总烃最近 12 个整小时的标干值均值曲线"></canvas>
               <p id="hour-chart-empty" class="chart-empty">暂无小时历史数据</p>
             </div>
             <ol id="hour-slots" class="hour-axis" aria-describedby="hour-rate-caption"></ol>

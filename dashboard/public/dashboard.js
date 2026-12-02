@@ -26,11 +26,13 @@ const desktopViewport = matchMedia("(min-width: 821px)");
 const desktopGutters = parseFloat(getComputedStyle(dashboard).getPropertyValue("--desktop-shell-gutters"));
 const chart = document.querySelector("#chart");
 const empty = document.querySelector("#chart-empty");
+const trendTitle = document.querySelector("#trend-title");
 const minuteWindow = document.querySelector("#minute-window");
 const minuteCurrent = document.querySelector("#minute-current");
 const averageButton = document.querySelector("#average-series");
 const averageValue = document.querySelector("#average-value");
 const hourChart = document.querySelector("#hour-chart");
+const hourlyConcentrationLabel = document.querySelector("#hourly-concentration-label");
 const hourYAxis = document.querySelector("#hour-y-axis");
 const hourEmpty = document.querySelector("#hour-chart-empty");
 const hourSlots = document.querySelector("#hour-slots");
@@ -39,7 +41,10 @@ const seriesButtons = [...document.querySelectorAll("[data-series]")];
 const palette = ["#007e62", "#976207", "#405ab3"];
 const series = [true, true, true];
 const hourlySeries = [false, false, true];
-const seriesFields = ["thcMeasured", "methaneMeasured", "nmhcMeasured"];
+const historyFields = {
+  standard: ["thcStandard", "methaneStandard", "nmhcStandard"],
+  measured: ["thcMeasured", "methaneMeasured", "nmhcMeasured"],
+};
 const minuteMs = 60 * 1000;
 const hourMs = 60 * minuteMs;
 const hoursShown = 12;
@@ -53,6 +58,7 @@ let hours = [];
 let minutes = [];
 let minuteStart = null;
 let showAverage = true;
+let historyBasis = "standard";
 let requestInFlight = false;
 let alarm = { level: "none", short: 30, long: 40, dataAvailable: false };
 const AlarmAudioContext = window.AudioContext || window.webkitAudioContext;
@@ -178,12 +184,23 @@ async function saveAlarmThresholds(event) {
   }
 }
 
+function updateHistoryBasis(next) {
+  if (!Object.hasOwn(historyFields, next) || next === historyBasis) return;
+  historyBasis = next;
+  const standard = next === "standard";
+  trendTitle.textContent = standard ? "标干值趋势" : "测量值趋势";
+  hourlyConcentrationLabel.textContent = standard ? "标干浓度均值" : "测量浓度均值";
+  const valueType = standard ? "标干值" : "测量值";
+  chart.setAttribute("aria-label", `总烃、甲烷和非甲烷总烃从本小时整点到当前分钟的${valueType}均值曲线`);
+  hourChart.setAttribute("aria-label", `非甲烷总烃最近 12 个整小时的${valueType}均值曲线`);
+}
+
 function timeWindow(report, step, count, end = Math.floor(Date.now() / hourMs) * hourMs) {
   const byStart = new Map(report.map(item => [Date.parse(item.startAt), item]));
   return Array.from({ length: count }, (_, i) => {
     const start = end - (count - i) * step;
     const item = byStart.get(start);
-    const values = seriesFields.map(field => Number.isFinite(item?.[field]) ? item[field] : null);
+    const values = historyFields[historyBasis].map(field => Number.isFinite(item?.[field]) ? item[field] : null);
     return { start, values, rate: Number.isFinite(item?.nmhcEmissionRate) ? item.nmhcEmissionRate : null };
   });
 }
@@ -389,6 +406,7 @@ async function refresh() {
       const value = data.values[key];
       reading.textContent = Number.isFinite(value) ? value.toFixed(key === "flow" ? 0 : 2) : "—";
     }
+    updateHistoryBasis(data.historyBasis);
     updateMinutes(Array.isArray(data.minuteTrend) ? data.minuteTrend : []);
     updateHours(Array.isArray(data.hourly) ? data.hourly : []);
   } catch {
