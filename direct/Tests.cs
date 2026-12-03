@@ -163,12 +163,21 @@ internal static class DirectTests
                 Require(DashboardRequest(address + "/dashboard.js", 200).Contains("nmhcEmissionKg"), "embedded script");
                 DashboardRequest(address + "/api/v1/live", 404);
                 Require(DashboardRequest(address + "/api/live", 200).Contains("\"status\":\"connecting\""), "initial dashboard state");
-                var values = new Dictionary<string, double?> { { "nmhcMeasured", 40 }, { "nmhcStandard", 1.2 }, { "flow", 2080 } };
+                var values = DurableStore.LiveFields.ToDictionary(field => field, field => (double?)1);
+                values["nmhcMeasured"] = 40;
+                values["oxygen"] = null;
                 dashboard.Publish(new LiveSample(DurableStore.Now(), values));
                 var reading = DashboardRequest(address + "/api/live", 200);
+                Require(reading.Contains("\"status\":\"live\"") && reading.Contains("\"oxygen\":null"),
+                    "a missing hidden point preserves live status");
                 Require(reading.Contains("\"historyBasis\":\"standard\"") && reading.Contains("\"nmhcEmissionKg\":1") &&
                     reading.Contains("\"level\":\"short\"") && reading.Contains("\"siteName\":\"Win7 CEMS test\""),
                     "dashboard exposes minute and hour history and strict thresholds");
+                var partialValues = new Dictionary<string, double?>(values);
+                partialValues["humidity"] = null;
+                dashboard.Publish(new LiveSample(DurableStore.Now(), partialValues));
+                Require(DashboardRequest(address + "/api/live", 200).Contains("\"status\":\"partial\""),
+                    "a missing visible point reports partial status");
                 var settings = address + "/api/alarm/settings";
                 DashboardRequest(settings, 403, "http://outside.invalid", "{\"short\":20,\"long\":21}");
                 DashboardRequest(settings, 400, address, "{\"short\":\"20\",\"long\":21}");

@@ -5,10 +5,11 @@ const http = require("node:http");
 const net = require("node:net");
 const path = require("node:path");
 
-const liveFields = [
+const displayedLiveFields = [
   "thcMeasured", "thcStandard", "thcConverted", "methaneMeasured", "methaneStandard", "methaneConverted",
-  "nmhcMeasured", "nmhcStandard", "nmhcConverted", "oxygen", "temperature", "pressure", "velocity", "flow", "humidity",
+  "nmhcMeasured", "nmhcStandard", "nmhcConverted", "temperature", "pressure", "velocity", "flow", "humidity",
 ];
+const liveFields = [...displayedLiveFields, "oxygen"];
 const standardFields = ["thcStandard", "methaneStandard", "nmhcStandard"];
 const minuteFields = ["thcMeasured", "methaneMeasured", "nmhcMeasured", ...standardFields];
 const hourFields = [...minuteFields, "nmhcEmissionRate", "nmhcEmissionKg"];
@@ -206,7 +207,8 @@ function createDashboard(config) {
     if (url === "/healthz") return response.writeHead(200, { "Content-Type": "text/plain" }).end("ok\n");
     if (url === "/api/live") {
       const stale = Date.now() - (live?.time ?? started) > liveMaxAgeMs;
-      const status = stale ? "offline" : !live ? "connecting" : Object.values(live.values).includes(null) ? "partial" : "live";
+      const status = stale ? "offline" : !live ? "connecting"
+        : displayedLiveFields.some(field => live.values[field] === null) ? "partial" : "live";
       return json(response, 200, { status, siteName: config.siteName, sampledAt: live?.sampledAt ?? null, values: live?.values ?? {}, ...history, alarm: alarmSnapshot() });
     }
     const asset = assets.get(url);

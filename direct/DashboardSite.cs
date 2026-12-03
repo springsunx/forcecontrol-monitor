@@ -16,6 +16,7 @@ internal sealed class DashboardSite
 {
     private const int LiveMaxAgeMs = 8000;
     private const int MaxAlarmBody = 1024;
+    private static readonly string[] DisplayedLiveFields = DurableStore.LiveFields.Where(field => field != "oxygen").ToArray();
     private readonly DirectConfig config;
     private readonly DurableStore database;
     private readonly object liveGate = new object();
@@ -108,7 +109,7 @@ internal sealed class DashboardSite
         {
             var offline = now - (live == null ? started : live.Stamp) > LiveMaxAgeMs;
             var status = offline ? "offline" : live == null ? "connecting" :
-                live.Values.Values.Any(value => !value.HasValue) ? "partial" : "live";
+                DisplayedLiveFields.Any(field => !live.Values.ContainsKey(field) || !live.Values[field].HasValue) ? "partial" : "live";
             return new
             {
                 status,
