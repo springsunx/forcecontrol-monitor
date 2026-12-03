@@ -111,7 +111,7 @@ button:focus-visible { outline: 2px solid #006c56; outline-offset: 2px; }
 .hour-axis { display: grid; grid-template-columns: repeat(12, minmax(0, 1fr)); list-style: none; margin: 0; padding: 0 var(--axis-right) 5px 0; }
 .hour-slot { display: grid; justify-items: center; gap: 4px; white-space: nowrap; font-variant-numeric: tabular-nums; }
 .hour-slot time { margin: 0; color: var(--muted); font-size: .73rem; }
-.hour-rate { color: var(--nmhc); font-size: .77rem; font-weight: 650; }
+.hour-emission { color: var(--nmhc); font-size: .77rem; font-weight: 650; }
 .chart-caption { display: flex; justify-content: space-between; gap: 5px 12px; flex-wrap: wrap; margin: 9px 24px 15px; color: var(--muted); font-size: .75rem; }
 .scroll-hint { display: none; }
 footer { display: flex; align-items: center; justify-content: space-between; margin-top: 12px; gap: 12px; color: var(--muted); font-size: .78rem; }

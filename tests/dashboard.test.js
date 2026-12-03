@@ -45,7 +45,7 @@ test("the dashboard pulls authenticated live, minute and hourly data through one
     requests.push({ path: request.url, method: request.method, credential: request.headers.authorization });
     const payload = request.url === "/api/v1/live"
       ? { sampledAt: new Date().toISOString(), values: { nmhcMeasured: 1.25, flow: 3000, internal: 14 } }
-      : { minuteTrend: [{ startAt: minute, nmhcMeasured: 1.22, nmhcStandard: 1.35 }], hourly: [{ startAt: hour, nmhcMeasured: 1.18, nmhcStandard: 1.31, nmhcEmissionRate: 0.00354 }] };
+      : { minuteTrend: [{ startAt: minute, nmhcMeasured: 1.22, nmhcStandard: 1.35 }], hourly: [{ startAt: hour, nmhcMeasured: 1.18, nmhcStandard: 1.31, nmhcEmissionRate: 0.00354, nmhcEmissionKg: 0.00281 }] };
     response.writeHead(200, { "Content-Type": "application/json" }).end(JSON.stringify(payload));
   }), t);
   const web = await start(createDashboard({ source, token: key, siteName: "CEMS test" }), t);
@@ -61,6 +61,7 @@ test("the dashboard pulls authenticated live, minute and hourly data through one
   assert.equal(snapshot.minuteTrend[0].nmhcStandard, 1.35);
   assert.equal(snapshot.hourly[0].startAt, hour);
   assert.equal(snapshot.hourly[0].nmhcEmissionRate, 0.00354);
+  assert.equal(snapshot.hourly[0].nmhcEmissionKg, 0.00281);
   assert.equal(snapshot.hourly[0].nmhcStandard, 1.31);
   assert.deepEqual(snapshot.alarm, { level: "none", short: 30, long: 40, dataAvailable: true });
   assert.equal(requests.length, 2);
@@ -71,6 +72,7 @@ test("the dashboard pulls authenticated live, minute and hourly data through one
   const pageBody = await page.text();
   assert.match(pageBody, /浓度值趋势[\s\S]+标干分钟均值[\s\S]+非甲烷总烃小时统计[\s\S]+标干浓度均值/);
   assert.match(pageBody, /实时数据 · 页面约每 2 秒刷新/);
+  assert.match(pageBody, /排放量（kg）/);
   assert.equal((await fetch(new URL("/api/ingest", web), { method: "POST" })).status, 405);
 });
 
@@ -90,6 +92,7 @@ test("an old source sample remains available while its status is offline", async
   assert.equal(snapshot.values.nmhcMeasured, 99);
   assert.deepEqual(snapshot.alarm, { level: "none", short: 30, long: 40, dataAvailable: false });
   assert.equal(snapshot.hourly[0].nmhcMeasured, null);
+  assert.equal(snapshot.hourly[0].nmhcEmissionKg, null);
 });
 
 test("live alarm levels use strict thresholds, retain the last alarm when a reading is missing, and can be changed persistently", async t => {
