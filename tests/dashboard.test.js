@@ -95,6 +95,23 @@ test("an old source sample remains available while its status is offline", async
   assert.equal(snapshot.hourly[0].nmhcEmissionKg, null);
 });
 
+test("a fresh reading is live when only the hidden oxygen point is missing", async t => {
+  const values = {
+    thcMeasured: 2, thcStandard: 2, thcConverted: 2, methaneMeasured: 1, methaneStandard: 1, methaneConverted: 1,
+    nmhcMeasured: 1, nmhcStandard: 1, nmhcConverted: 1, temperature: 12, pressure: 0.01, velocity: 1, flow: 2000, humidity: 2,
+    oxygen: null,
+  };
+  const source = await start(http.createServer((request, response) => {
+    response.end(JSON.stringify(request.url === "/api/v1/live"
+      ? { sampledAt: new Date().toISOString(), values }
+      : { minuteTrend: [], hourly: [{ startAt: new Date(Math.floor(Date.now() / 3600000) * 3600000).toISOString() }] }));
+  }), t);
+  const web = await start(createDashboard({ source, token: key }), t);
+  const snapshot = await awaitSnapshot(web);
+  assert.equal(snapshot.status, "live");
+  assert.equal(snapshot.values.oxygen, null);
+});
+
 test("live alarm levels use strict thresholds, retain the last alarm when a reading is missing, and can be changed persistently", async t => {
   const directory = await fs.mkdtemp(path.join(os.tmpdir(), "forcecontrol-alarm-"));
   const alarmSettingsFile = path.join(directory, "thresholds.json");
