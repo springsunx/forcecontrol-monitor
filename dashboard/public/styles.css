@@ -52,7 +52,7 @@ body[data-alarm] [data-reading="nmhcMeasured"] { color: #a22720; }
 #alarm-settings-save { color: white; background: #006c56; }
 time { font-variant-numeric: tabular-nums; margin-left: 6px; }
 main { padding-block: 28px 14px; }
-.top-grid { display: grid; grid-template-columns: minmax(0, 1.43fr) minmax(0, 1fr); gap: 20px; }
+.top-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
 .panel { min-width: 0; background: #fff; border: 1px solid var(--line); border-radius: 15px; box-shadow: 0 4px 14px #173a2c08; overflow: hidden; }
 .panel-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 22px 24px 17px; }
 h2 { margin: 0; font-size: 1.14rem; font-weight: 750; }
