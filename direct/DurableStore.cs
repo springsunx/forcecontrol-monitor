@@ -5,6 +5,18 @@ using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 
+internal sealed class DirectHistory
+{
+    public List<object> minuteTrend { get; private set; }
+    public List<object> hourly { get; private set; }
+
+    internal DirectHistory(List<object> minutes, List<object> hours)
+    {
+        minuteTrend = minutes;
+        hourly = hours;
+    }
+}
+
 internal sealed class DurableStore : IDisposable
 {
     internal static readonly string[] LiveFields = {
@@ -101,7 +113,7 @@ internal sealed class DurableStore : IDisposable
         }
     }
 
-    internal object History(long now)
+    internal DirectHistory History(long now)
     {
         var hour = now - now % Hour;
         var end = now - now % Minute;
@@ -166,7 +178,7 @@ internal sealed class DurableStore : IDisposable
                 nmhcMeasured = mean(2), nmhcEmissionRate = mean(3),
                 thcStandard = mean(4), methaneStandard = mean(5), nmhcStandard = mean(6), nmhcEmissionKg = emissionKg });
         }
-        return new { minuteTrend, hourly };
+        return new DirectHistory(minuteTrend, hourly);
     }
 
     private static double? Value(IntPtr statement, int column)

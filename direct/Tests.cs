@@ -91,6 +91,7 @@ internal static class DirectTests
                 Require(history.Contains("\"nmhcEmissionKg\":1}"), "hourly mass sums the product of each valid minute's concentration and flow");
                 Require(history.Contains("\"nmhcStandard\":23,\"nmhcEmissionKg\":null"), "legacy rate alone does not supply mass");
                 CheckApi(database, live);
+                CheckDashboard(database, path + ".alarm.json");
                 var stamp = hour + 3 * DurableStore.Minute;
                 var oldMethane = new Dictionary<string, double?> { { "methaneMeasured", 8 } };
                 database.Store(stamp, oldMethane, true);
@@ -121,13 +122,101 @@ internal static class DirectTests
                 duplicate.FinishBefore(stamp + DurableStore.Minute);
                 Require(!SerialCollector.Json(database.History(stamp + DurableStore.Minute)).Contains("\"nmhcMeasured\":88"), "one durable record per minute");
             }
-            Console.WriteLine("PASS read-only RTU frames, decoding, live HTTP, minute summaries and legacy SQLite history");
+            Console.WriteLine("PASS read-only RTU, legacy HTTPS API contract, integrated dashboard, alarm settings and SQLite history");
             return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         finally
         {
-            foreach (var file in new[] { path, path + "-wal", path + "-shm" }) File.Delete(file);
+            foreach (var file in new[] { path, path + "-wal", path + "-shm", path + ".alarm.json", path + ".alarm.json.tmp" }) File.Delete(file);
+        }
+    }
+
+    private static void CheckDashboard(DurableStore database, string settingsFile)
+    {
+        var config = new DirectConfig { DashboardEnabled = true, SiteName = "Win7 CEMS test", AlarmSettingsFile = settingsFile };
+        config.Points.Add("nmhcStandard", new RegisterPoint());
+        var dashboard = new DashboardSite(config, database);
+        var temporaryPort = new TcpListener(IPAddress.Loopback, 0);
+        temporaryPort.Start();
+        var address = "http://127.0.0.1:" + ((IPEndPoint)temporaryPort.LocalEndpoint).Port;
+        temporaryPort.Stop();
+        using (var listener = new HttpListener())
+        {
+            listener.Prefixes.Add(address + "/");
+            listener.Start();
+            var serving = new Thread(() =>
+            {
+                try
+                {
+                    while (listener.IsListening)
+                        SerialCollector.Respond(listener.GetContext(), database, null, null, dashboard);
+                }
+                catch (HttpListenerException) { }
+                catch (ObjectDisposedException) { }
+            }) { IsBackground = true };
+            serving.Start();
+            try
+            {
+                Require(DashboardRequest(address + "/", 200).Contains("排放量（kg）"), "embedded current dashboard");
+                Require(DashboardRequest(address + "/styles.css", 200).Contains(".hour-emission"), "embedded styles");
+                Require(DashboardRequest(address + "/dashboard.js", 200).Contains("nmhcEmissionKg"), "embedded script");
+                DashboardRequest(address + "/api/v1/live", 404);
+                Require(DashboardRequest(address + "/api/live", 200).Contains("\"status\":\"connecting\""), "initial dashboard state");
+                var values = new Dictionary<string, double?> { { "nmhcMeasured", 40 }, { "nmhcStandard", 1.2 }, { "flow", 2080 } };
+                dashboard.Publish(new LiveSample(DurableStore.Now(), values));
+                var reading = DashboardRequest(address + "/api/live", 200);
+                Require(reading.Contains("\"historyBasis\":\"standard\"") && reading.Contains("\"nmhcEmissionKg\":1") &&
+                    reading.Contains("\"level\":\"short\"") && reading.Contains("\"siteName\":\"Win7 CEMS test\""),
+                    "dashboard exposes minute and hour history and strict thresholds");
+                var settings = address + "/api/alarm/settings";
+                DashboardRequest(settings, 403, "http://outside.invalid", "{\"short\":20,\"long\":21}");
+                DashboardRequest(settings, 400, address, "{\"short\":\"20\",\"long\":21}");
+                DashboardRequest(settings, 413, address, new string(' ', 1025));
+                Require(DashboardRequest(settings, 200, address, "{\"short\":20.5,\"long\":39}").Contains("\"level\":\"long\""),
+                    "valid settings immediately reevaluate the latest reading");
+                DashboardRequest(settings, 200, address, "{\"short\":15,\"long\":38}");
+                dashboard.Publish(new LiveSample(DurableStore.Now() - 9000, values));
+                var stale = DashboardRequest(address + "/api/live", 200);
+                Require(stale.Contains("\"status\":\"offline\"") && stale.Contains("\"dataAvailable\":false") &&
+                    stale.Contains("\"level\":\"long\""), "stale data preserves the previous alarm");
+                dashboard = new DashboardSite(config, database);
+                Require(DashboardRequest(address + "/api/live", 200).Contains("\"short\":15,\"long\":38"), "alarm settings survive restart");
+                File.WriteAllText(settingsFile, "{");
+                dashboard = new DashboardSite(config, database);
+                Require(DashboardRequest(address + "/api/live", 200).Contains("\"short\":30,\"long\":40"),
+                    "invalid alarm settings do not prevent the collector and dashboard from starting");
+            }
+            finally { listener.Stop(); serving.Join(5000); }
+        }
+    }
+
+    private static string DashboardRequest(string url, int status, string origin = null, string json = null)
+    {
+        var request = (HttpWebRequest)WebRequest.Create(url);
+        request.Proxy = null;
+        request.Timeout = 5000;
+        if (json != null)
+        {
+            request.Method = "PUT";
+            request.Headers["Origin"] = origin;
+            request.ContentType = "application/json";
+            var body = Encoding.UTF8.GetBytes(json);
+            request.ContentLength = body.Length;
+            using (var output = request.GetRequestStream()) output.Write(body, 0, body.Length);
+        }
+        HttpWebResponse response;
+        try { response = (HttpWebResponse)request.GetResponse(); }
+        catch (WebException error)
+        {
+            response = error.Response as HttpWebResponse;
+            if (response == null) throw;
+        }
+        using (response)
+        using (var reader = new StreamReader(response.GetResponseStream()))
+        {
+            Require((int)response.StatusCode == status, "unexpected dashboard status " + response.StatusCode + " for " + url);
+            return reader.ReadToEnd();
         }
     }
 

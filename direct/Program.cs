@@ -18,6 +18,9 @@ public sealed class DirectConfig
     public string BindAddress { get; set; }
     public int Port { get; set; }
     public bool UseHttps { get; set; }
+    public bool DashboardEnabled { get; set; }
+    public string SiteName { get; set; }
+    public string AlarmSettingsFile { get; set; }
     public string TokenFile { get; set; }
     public string DatabaseFile { get; set; }
     public string SerialPort { get; set; }
@@ -44,6 +47,7 @@ public sealed class DirectConfig
         DatabaseFile = "data/measurements.sqlite3"; SerialPort = "COM1"; Station = 1; BaudRate = 9600;
         Parity = "N"; StopBits = 1; TimeoutMs = 450; PollMs = 1000; PortOpenRetryMs = 1000;
         MinimumSecondsPerMinute = 45; MinimumMinutesPerHour = 45;
+        SiteName = "CEMS"; AlarmSettingsFile = "alarm-settings.json";
         Points = new Dictionary<string, RegisterPoint>();
     }
 
@@ -59,8 +63,11 @@ public sealed class DirectConfig
         IPAddress address;
         if (config == null || !IPAddress.TryParse(config.BindAddress, out address) ||
             address.AddressFamily != System.Net.Sockets.AddressFamily.InterNetwork || address.Equals(IPAddress.Any) ||
-            (!config.UseHttps && !IPAddress.IsLoopback(address)) || config.Port < 1 || config.Port > 65535 ||
-            string.IsNullOrWhiteSpace(config.TokenFile) || string.IsNullOrWhiteSpace(config.DatabaseFile) ||
+            (!config.UseHttps && !config.DashboardEnabled && !IPAddress.IsLoopback(address)) ||
+            config.Port < 1 || config.Port > 65535 ||
+            ((!config.DashboardEnabled || config.UseHttps) && string.IsNullOrWhiteSpace(config.TokenFile)) ||
+            (config.DashboardEnabled && string.IsNullOrWhiteSpace(config.AlarmSettingsFile)) ||
+            string.IsNullOrWhiteSpace(config.DatabaseFile) ||
             string.IsNullOrWhiteSpace(config.SerialPort) || config.Station < 1 || config.Station > 247 ||
             config.BaudRate < 300 || config.BaudRate > 115200 || !new[] { "N", "E", "O" }.Contains(config.Parity) ||
             (config.StopBits != 1 && config.StopBits != 2) || config.InputSettleMs < 0 || config.InputSettleMs > 3000 ||
@@ -79,9 +86,33 @@ public sealed class DirectConfig
             !config.Points.ContainsKey("flow") || config.Points.ContainsKey("nmhcEmissionRate")))
             throw new InvalidDataException("Emission calculation requires the verified standard concentration and flow.");
         config.BindAddress = address.ToString();
-        config.TokenFile = Path.GetFullPath(Path.Combine(root, config.TokenFile));
+        if (!config.DashboardEnabled || config.UseHttps)
+            config.TokenFile = Path.GetFullPath(Path.Combine(root, config.TokenFile));
+        if (config.DashboardEnabled)
+        {
+            config.AlarmSettingsFile = Path.GetFullPath(Path.Combine(root, config.AlarmSettingsFile));
+            var site = (config.SiteName ?? "").Trim();
+            config.SiteName = site.Length == 0 ? "CEMS" : site.Substring(0, Math.Min(120, site.Length));
+        }
         config.DatabaseFile = Path.GetFullPath(Path.Combine(root, config.DatabaseFile));
         return config;
+    }
+}
+
+internal sealed class LiveSample
+{
+    internal readonly long Stamp;
+    internal readonly Dictionary<string, double?> Values;
+
+    internal LiveSample(long stamp, Dictionary<string, double?> values)
+    {
+        Stamp = stamp;
+        Values = values;
+    }
+
+    internal object SourceRecord()
+    {
+        return new { sampledAt = DurableStore.Iso(Stamp), values = Values };
     }
 }
 
@@ -106,8 +137,13 @@ internal static class SerialCollector
                 }
                 return 0;
             }
-            var token = File.ReadAllText(config.TokenFile).Trim();
-            if (!Regex.IsMatch(token, "^[a-fA-F0-9]{64}$")) throw new InvalidDataException("The source token must contain 64 hexadecimal characters.");
+            string token = null;
+            if (!config.DashboardEnabled || config.UseHttps)
+            {
+                token = File.ReadAllText(config.TokenFile).Trim();
+                if (!Regex.IsMatch(token, "^[a-fA-F0-9]{64}$"))
+                    throw new InvalidDataException("The source token must contain 64 hexadecimal characters.");
+            }
             Run(config, token);
             return 0;
         }
@@ -130,13 +166,22 @@ internal static class SerialCollector
         using (var stop = new ManualResetEvent(false))
         {
             var url = (config.UseHttps ? "https" : "http") + "://" + config.BindAddress + ":" + config.Port + "/";
+            var dashboard = config.DashboardEnabled ? new DashboardSite(config, database) : null;
+            var auth = token == null ? null : "Bearer " + token;
             listener.Prefixes.Add(url);
             listener.Start();
-            object live = null;
+            LiveSample live = null;
             Exception workerFailure = null;
             var worker = new Thread(() =>
             {
-                try { Poll(config, database, stop, snapshot => Thread.VolatileWrite(ref live, snapshot)); }
+                try
+                {
+                    Poll(config, database, stop, snapshot =>
+                    {
+                        Volatile.Write(ref live, snapshot);
+                        if (dashboard != null) dashboard.Publish(snapshot);
+                    });
+                }
                 catch (Exception error)
                 {
                     workerFailure = error;
@@ -154,7 +199,11 @@ internal static class SerialCollector
                     HttpListenerContext context;
                     try { context = listener.GetContext(); }
                     catch (HttpListenerException) { if (!listener.IsListening) break; throw; }
-                    ThreadPool.QueueUserWorkItem(_ => Respond(context, database, "Bearer " + token, () => Thread.VolatileRead(ref live)));
+                    ThreadPool.QueueUserWorkItem(_ => Respond(context, database, auth, () =>
+                    {
+                        var latest = Volatile.Read(ref live);
+                        return latest == null ? null : latest.SourceRecord();
+                    }, dashboard));
                 }
             }
             finally
@@ -167,7 +216,7 @@ internal static class SerialCollector
         }
     }
 
-    private static void Poll(DirectConfig config, DurableStore database, ManualResetEvent stop, Action<object> publish)
+    private static void Poll(DirectConfig config, DurableStore database, ManualResetEvent stop, Action<LiveSample> publish)
     {
         var history = new MinuteAccumulator(database, config.MinimumSecondsPerMinute);
         string lastError = null;
@@ -187,7 +236,7 @@ internal static class SerialCollector
                         var liveValues = DurableStore.LiveFields.ToDictionary(name => name, name => values.ContainsKey(name) ? values[name] : null);
                         if (liveValues.Values.Any(value => value.HasValue))
                         {
-                            publish(new { sampledAt = DurableStore.Iso(stamp), values = liveValues });
+                            publish(new LiveSample(stamp, liveValues));
                             double? flag;
                             var valid = !config.Points.ContainsKey("dataFlag") ||
                                 (values.TryGetValue("dataFlag", out flag) && flag == config.NormalFlag);
@@ -220,12 +269,19 @@ internal static class SerialCollector
         values["nmhcEmissionRate"] = rate.HasValue && RegisterPoint.Finite(rate.Value) ? rate : null;
     }
 
-    internal static void Respond(HttpListenerContext context, DurableStore database, string auth, Func<object> latest = null)
+    internal static void Respond(HttpListenerContext context, DurableStore database, string auth,
+        Func<object> latest = null, DashboardSite dashboard = null)
     {
         try
         {
             var response = context.Response;
             response.Headers["Cache-Control"] = "no-store";
+            if (dashboard != null && !context.Request.Url.AbsolutePath.StartsWith("/api/v1/", StringComparison.Ordinal))
+            {
+                dashboard.Respond(context);
+                return;
+            }
+            if (auth == null) { response.StatusCode = 404; return; }
             if (context.Request.HttpMethod != "GET") { response.StatusCode = 405; return; }
             if (!SameToken(context.Request.Headers["Authorization"], auth)) { response.StatusCode = 401; return; }
             object payload;
@@ -236,10 +292,7 @@ internal static class SerialCollector
                 default: response.StatusCode = 404; return;
             }
             if (payload == null) { response.StatusCode = 503; return; }
-            var data = Encoding.UTF8.GetBytes(Json(payload));
-            response.ContentType = "application/json; charset=utf-8";
-            response.ContentLength64 = data.Length;
-            response.OutputStream.Write(data, 0, data.Length);
+            WriteJson(response, 200, payload);
         }
         catch (HttpListenerException) { }
         catch (IOException error)
@@ -255,6 +308,19 @@ internal static class SerialCollector
             catch (ObjectDisposedException) { }
             catch (IOException) { }
         }
+    }
+
+    internal static void WriteJson(HttpListenerResponse response, int status, object payload)
+    {
+        WriteResponse(response, status, "application/json; charset=utf-8", Encoding.UTF8.GetBytes(Json(payload)));
+    }
+
+    internal static void WriteResponse(HttpListenerResponse response, int status, string contentType, byte[] bytes)
+    {
+        response.StatusCode = status;
+        response.ContentType = contentType;
+        response.ContentLength64 = bytes.Length;
+        response.OutputStream.Write(bytes, 0, bytes.Length);
     }
 
     private static bool SameToken(string provided, string expected)

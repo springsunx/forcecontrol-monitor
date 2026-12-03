@@ -8,8 +8,7 @@
 
 ~~~powershell
 New-Item -ItemType Directory -Force direct/bin | Out-Null
-$compiler = "$env:windir\Microsoft.NET\Framework\v4.0.30319\csc.exe"
-& $compiler /nologo /target:exe /platform:x86 /r:System.Web.Extensions.dll '/out:direct\bin\SerialCollector.exe' 'direct\Program.cs' 'direct\RtuReader.cs' 'direct\DurableStore.cs'
+./direct/build-win7.ps1
 ~~~
 
 1. 下载 [SQLite 的 Windows x86 DLL](https://www.sqlite.org/download.html)，把 `sqlite3.dll` 放在 `SerialCollector.exe` 旁。
@@ -26,3 +25,9 @@ $compiler = "$env:windir\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 - 小时排放量 `nmhcEmissionKg` 将同一分钟的非甲烷总烃标干浓度（mg/m³）与烟气标况流量（Nm³/h）相乘并除以 60,000,000，再对整小时内两个值都有效的分钟累加。有效分钟低于 `MinimumMinutesPerHour` 时返回空值。
 - 可将已知的排放速率映射到 `nmhcEmissionRate`，或设置 `EmissionRateFromStandardFlow`。后者用非甲烷总烃标干浓度（mg/m³）乘烟气标况流量（Nm³/h），除以 1,000,000 得到 kg/h。字段缺失时数据库使用空值。
 - 把采集器切回原串口程序前，先停止采集器并释放串口与 HTTPS 端口。数据库和原工程可各自保留。
+
+## 一体版看板
+
+在 `serial.json` 启用 `"DashboardEnabled": true`，用 `BindAddress` 和 `Port` 指定网页地址，默认推荐局域网端口 8786。网页文件由构建脚本直接嵌入采集程序。浏览器直接获取内存实时读数和本地 SQLite 的分钟及小时统计。报警阈值存于同目录的 `alarm-settings.json`。
+
+在可信局域网可用 `"UseHttps": false`，网页无需采集令牌。若沿用已有的 HTTPS 采集地址，保留原证书、端口和源令牌即可同时向 Docker 提供原有认证接口。Windows 防火墙按实际浏览器来源放行网页端口。

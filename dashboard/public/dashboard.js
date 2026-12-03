@@ -26,7 +26,7 @@ const desktopViewport = matchMedia("(min-width: 821px)");
 const desktopGutters = parseFloat(getComputedStyle(dashboard).getPropertyValue("--desktop-shell-gutters"));
 const chart = document.querySelector("#chart");
 const empty = document.querySelector("#chart-empty");
-const trendTitle = document.querySelector("#trend-title");
+const minuteBasisLabel = document.querySelector("#minute-basis-label");
 const minuteWindow = document.querySelector("#minute-window");
 const minuteCurrent = document.querySelector("#minute-current");
 const averageButton = document.querySelector("#average-series");
@@ -188,7 +188,7 @@ function updateHistoryBasis(next) {
   if (!Object.hasOwn(historyFields, next) || next === historyBasis) return;
   historyBasis = next;
   const standard = next === "standard";
-  trendTitle.textContent = standard ? "标干值趋势" : "测量值趋势";
+  minuteBasisLabel.textContent = standard ? "标干分钟均值" : "测量值分钟均值";
   hourlyConcentrationLabel.textContent = standard ? "标干浓度均值" : "测量浓度均值";
   const valueType = standard ? "标干值" : "测量值";
   chart.setAttribute("aria-label", `总烃、甲烷和非甲烷总烃从本小时整点到当前分钟的${valueType}均值曲线`);
@@ -201,7 +201,7 @@ function timeWindow(report, step, count, end = Math.floor(Date.now() / hourMs) *
     const start = end - (count - i) * step;
     const item = byStart.get(start);
     const values = historyFields[historyBasis].map(field => Number.isFinite(item?.[field]) ? item[field] : null);
-    return { start, values, rate: Number.isFinite(item?.nmhcEmissionRate) ? item.nmhcEmissionRate : null };
+    return { start, values, emissionKg: Number.isFinite(item?.nmhcEmissionKg) ? item.nmhcEmissionKg : null };
   });
 }
 
@@ -225,7 +225,7 @@ function updateHours(report = []) {
   const latestHourChanged = next.at(-1).start !== hours.at(-1)?.start;
   hours = next;
 
-  const slots = hours.map(({ start, rate }) => {
+  const slots = hours.map(({ start, emissionKg }) => {
     const slot = document.createElement("li");
     slot.className = "hour-slot";
     const time = document.createElement("time");
@@ -233,8 +233,9 @@ function updateHours(report = []) {
     time.textContent = axisTime.format(start);
     time.title = `${axisDate.format(start)} ${time.textContent} 北京时间`;
     const emission = document.createElement("span");
-    emission.className = "hour-rate";
-    emission.textContent = rate?.toFixed(5) ?? "—";
+    emission.className = "hour-emission";
+    if (emissionKg === null) emission.textContent = "—";
+    else emission.textContent = Math.abs(emissionKg) < 0.01 ? "0" : emissionKg.toFixed(2);
     slot.append(time, emission);
     return slot;
   });

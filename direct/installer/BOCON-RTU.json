@@ -1,0 +1,103 @@
+{
+  "Station": 1,
+  "BaudRate": 9600,
+  "Parity": "N",
+  "StopBits": 1,
+  "RtsEnable": true,
+  "DtrEnable": true,
+  "InputSettleMs": 900,
+  "TimeoutMs": 1300,
+  "PollMs": 1000,
+  "PortOpenRetryMs": 1000,
+  "MaximumRegisterGap": 62,
+  "MinimumSecondsPerMinute": 40,
+  "MinimumMinutesPerHour": 45,
+  "NormalFlag": 0,
+  "EmissionRateFromStandardFlow": true,
+  "Points": {
+    "thcMeasured": {
+      "Function": 4,
+      "Address": 231,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "thcStandard": {
+      "Function": 4,
+      "Address": 227,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "thcConverted": {
+      "Function": 4,
+      "Address": 227,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "methaneMeasured": {
+      "Function": 4,
+      "Address": 163,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "methaneStandard": {
+      "Function": 4,
+      "Address": 159,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "methaneConverted": {
+      "Function": 4,
+      "Address": 159,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "nmhcMeasured": {
+      "Function": 4,
+      "Address": 237,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "nmhcStandard": {
+      "Function": 4,
+      "Address": 233,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "nmhcConverted": {
+      "Function": 4,
+      "Address": 233,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "temperature": {
+      "Function": 4,
+      "Address": 147,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "pressure": {
+      "Function": 4,
+      "Address": 149,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "velocity": {
+      "Function": 4,
+      "Address": 145,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "flow": {
+      "Function": 4,
+      "Address": 131,
+      "Format": "f32",
+      "Order": "ABCD"
+    },
+    "humidity": {
+      "Function": 4,
+      "Address": 151,
+      "Format": "f32",
+      "Order": "ABCD"
+    }
+  }
+}

@@ -11,7 +11,7 @@ const liveFields = [
 ];
 const standardFields = ["thcStandard", "methaneStandard", "nmhcStandard"];
 const minuteFields = ["thcMeasured", "methaneMeasured", "nmhcMeasured", ...standardFields];
-const hourFields = [...minuteFields, "nmhcEmissionRate"];
+const hourFields = [...minuteFields, "nmhcEmissionRate", "nmhcEmissionKg"];
 const liveMaxAgeMs = 8000;
 const defaultAlarmThresholds = { short: 30, long: 40 };
 const assets = new Map([
