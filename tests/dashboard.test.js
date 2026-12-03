@@ -68,7 +68,9 @@ test("the dashboard pulls authenticated live, minute and hourly data through one
   assert.deepEqual(requests.map(request => request.path).sort(), ["/api/v1/history", "/api/v1/live"]);
   const page = await fetch(web);
   assert.equal(page.status, 200);
-  assert.match(await page.text(), /标干值趋势[\s\S]+非甲烷总烃小时统计[\s\S]+标干浓度均值/);
+  const pageBody = await page.text();
+  assert.match(pageBody, /浓度值趋势[\s\S]+标干分钟均值[\s\S]+非甲烷总烃小时统计[\s\S]+标干浓度均值/);
+  assert.match(pageBody, /实时数据 · 页面约每 2 秒刷新/);
   assert.equal((await fetch(new URL("/api/ingest", web), { method: "POST" })).status, 405);
 });
 

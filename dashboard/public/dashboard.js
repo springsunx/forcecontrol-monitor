@@ -26,7 +26,7 @@ const desktopViewport = matchMedia("(min-width: 821px)");
 const desktopGutters = parseFloat(getComputedStyle(dashboard).getPropertyValue("--desktop-shell-gutters"));
 const chart = document.querySelector("#chart");
 const empty = document.querySelector("#chart-empty");
-const trendTitle = document.querySelector("#trend-title");
+const minuteBasisLabel = document.querySelector("#minute-basis-label");
 const minuteWindow = document.querySelector("#minute-window");
 const minuteCurrent = document.querySelector("#minute-current");
 const averageButton = document.querySelector("#average-series");
@@ -188,7 +188,7 @@ function updateHistoryBasis(next) {
   if (!Object.hasOwn(historyFields, next) || next === historyBasis) return;
   historyBasis = next;
   const standard = next === "standard";
-  trendTitle.textContent = standard ? "标干值趋势" : "测量值趋势";
+  minuteBasisLabel.textContent = standard ? "标干分钟均值" : "测量值分钟均值";
   hourlyConcentrationLabel.textContent = standard ? "标干浓度均值" : "测量浓度均值";
   const valueType = standard ? "标干值" : "测量值";
   chart.setAttribute("aria-label", `总烃、甲烷和非甲烷总烃从本小时整点到当前分钟的${valueType}均值曲线`);
