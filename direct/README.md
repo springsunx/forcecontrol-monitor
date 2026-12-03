@@ -23,5 +23,6 @@ $compiler = "$env:windir\Microsoft.NET\Framework\v4.0.30319\csc.exe"
 - `/api/v1/live` 返回内存中的最新成功采样及其时间。`PollMs` 控制读串口的间隔，默认一秒。
 - 每个已完成且收到样本的分钟在 `minute_samples` 保留一行。字段达到 `MinimumSecondsPerMinute` 才生成均值。已存在的秒级 `samples` 可继续参与历史查询。
 - `/api/v1/history` 返回当小时的已完成分钟以及最近 12 个完整小时。每小时至少需要 `MinimumMinutesPerHour` 个有效分钟。已配置的标干浓度会传给看板绘制曲线。
+- 小时排放量 `nmhcEmissionKg` 将同一分钟的非甲烷总烃标干浓度（mg/m³）与烟气标况流量（Nm³/h）相乘并除以 60,000,000，再对整小时内两个值都有效的分钟累加。有效分钟低于 `MinimumMinutesPerHour` 时返回空值。
 - 可将已知的排放速率映射到 `nmhcEmissionRate`，或设置 `EmissionRateFromStandardFlow`。后者用非甲烷总烃标干浓度（mg/m³）乘烟气标况流量（Nm³/h），除以 1,000,000 得到 kg/h。字段缺失时数据库使用空值。
 - 把采集器切回原串口程序前，先停止采集器并释放串口与 HTTPS 端口。数据库和原工程可各自保留。

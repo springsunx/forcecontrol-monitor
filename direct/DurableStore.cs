@@ -14,7 +14,7 @@ internal sealed class DurableStore : IDisposable
     internal static readonly string[] Fields = LiveFields.Concat(new[] { "nmhcEmissionRate", "dataFlag" }).ToArray();
     internal static readonly string[] HistoryFields = {
         "thcMeasured", "methaneMeasured", "nmhcMeasured", "nmhcEmissionRate",
-        "thcStandard", "methaneStandard", "nmhcStandard"
+        "thcStandard", "methaneStandard", "nmhcStandard", "flow"
     };
     internal static readonly string[] MinuteFields = LiveFields.Concat(new[] { "nmhcEmissionRate" }).ToArray();
     internal const long Minute = 60000, Hour = 60 * Minute;
@@ -160,9 +160,11 @@ internal sealed class DurableStore : IDisposable
                 var valid = rows.Select(r => r[i]).Where(x => x.HasValue).ToArray();
                 return valid.Length >= minMinutes ? valid.Average() : null;
             };
+            var minuteMasses = rows.Select(r => r[6] * r[7] / (60 * 1000000.0)).Where(mass => mass.HasValue).ToArray();
+            var emissionKg = minuteMasses.Length >= minMinutes ? minuteMasses.Sum() : null;
             hourly.Add(new { startAt = Iso(at), thcMeasured = mean(0), methaneMeasured = mean(1),
                 nmhcMeasured = mean(2), nmhcEmissionRate = mean(3),
-                thcStandard = mean(4), methaneStandard = mean(5), nmhcStandard = mean(6) });
+                thcStandard = mean(4), methaneStandard = mean(5), nmhcStandard = mean(6), nmhcEmissionKg = emissionKg });
         }
         return new { minuteTrend, hourly };
     }

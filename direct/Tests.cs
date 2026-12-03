@@ -65,6 +65,15 @@ internal static class DirectTests
                     new Dictionary<string, double?> { { "nmhcMeasured", 999 } }, true);
                 database.Store(hour, sample, true);
                 database.Store(hour + 1000, sample, true);
+                var massHour = previousHour - DurableStore.Hour;
+                var recorder = new MinuteAccumulator(database, 2);
+                recorder.Add(massHour, new Dictionary<string, double?> { { "nmhcStandard", 10 }, { "flow", 1800000 } });
+                recorder.Add(massHour + 1000, new Dictionary<string, double?> { { "nmhcStandard", 30 }, { "flow", 600000 } });
+                recorder.Add(massHour + DurableStore.Minute, new Dictionary<string, double?> { { "nmhcStandard", 60 }, { "flow", 600000 } });
+                recorder.Add(massHour + DurableStore.Minute + 1000, new Dictionary<string, double?> { { "nmhcStandard", 60 }, { "flow", 600000 } });
+                recorder.Add(massHour + 2 * DurableStore.Minute, new Dictionary<string, double?> { { "nmhcStandard", 999 } });
+                recorder.Add(massHour + 2 * DurableStore.Minute + 1000, new Dictionary<string, double?> { { "nmhcStandard", 999 } });
+                recorder.FinishBefore(previousHour);
             }
             using (var database = new DurableStore(path, 2, 2))
             {
@@ -79,6 +88,8 @@ internal static class DirectTests
                     "\",\"thcMeasured\":null,\"methaneMeasured\":null,\"nmhcMeasured\":21"), "completed minute");
                 Require(history.Split(new[] { "\"nmhcStandard\":23" }, StringSplitOptions.None).Length == 3,
                     "standard concentration is available for the legacy minute and hour");
+                Require(history.Contains("\"nmhcEmissionKg\":1}"), "hourly mass sums the product of each valid minute's concentration and flow");
+                Require(history.Contains("\"nmhcStandard\":23,\"nmhcEmissionKg\":null"), "legacy rate alone does not supply mass");
                 CheckApi(database, live);
                 var stamp = hour + 3 * DurableStore.Minute;
                 var oldMethane = new Dictionary<string, double?> { { "methaneMeasured", 8 } };
