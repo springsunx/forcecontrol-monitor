@@ -73,6 +73,12 @@ test("the dashboard pulls authenticated live, minute and hourly data through one
   assert.match(pageBody, /浓度值趋势[\s\S]+标干分钟均值[\s\S]+非甲烷总烃小时统计[\s\S]+标干浓度均值/);
   assert.match(pageBody, /实时数据 · 页面约每 2 秒刷新/);
   assert.match(pageBody, /排放量（kg）/);
+  assert.match(pageBody, /在线查看/);
+  assert.match(await fetch(new URL("/viewer-presence.js", web)).then(response => response.text()), /X-CEMS-Viewer/);
+  for (const [id, total] of [["invalid", 0], ["a".repeat(32), 1], ["A".repeat(32), 1], ["b".repeat(32), 2]]) {
+    const result = await fetch(new URL("/api/live", web), { headers: { "X-CEMS-Viewer": id } }).then(response => response.json());
+    assert.equal(result.onlineViewers, total);
+  }
   assert.equal((await fetch(new URL("/api/ingest", web), { method: "POST" })).status, 405);
 });
 

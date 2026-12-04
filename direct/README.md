@@ -28,6 +28,8 @@ New-Item -ItemType Directory -Force direct/bin | Out-Null
 
 ## 一体版看板
 
-在 `serial.json` 启用 `"DashboardEnabled": true`，用 `BindAddress` 和 `Port` 指定网页地址，默认推荐局域网端口 8786。网页文件由构建脚本直接嵌入采集程序。浏览器直接获取内存实时读数和本地 SQLite 的分钟及小时统计。报警阈值存于同目录的 `alarm-settings.json`。
+在 `serial.json` 启用 `"DashboardEnabled": true`，用 `BindAddress` 和 `Port` 指定网页地址，默认推荐局域网端口 8786。网页文件嵌入采集程序。浏览器直接读取实时数据和本地 SQLite 历史。报警阈值和显示因子分别由 `serial.json` 内的 `Alarm` 和 `Dashboard` 配置。首次启动会迁入旧 `alarm-settings.json` 中的有效阈值。
+
+使用一键安装包时，采集程序注册为 Windows 服务，登录后可从托盘查看状态和管理服务。安装和构建命令见[一体版安装指南](installer/README.md)。
 
 在可信局域网可用 `"UseHttps": false`，网页无需采集令牌。若沿用已有的 HTTPS 采集地址，保留原证书、端口和源令牌即可同时向 Docker 提供原有认证接口。Windows 防火墙按实际浏览器来源放行网页端口。

@@ -5,25 +5,35 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="description" content="力控 CEMS 废气排放及烟气参数网页监控">
   <title>废气排放在线监控</title>
+  <link rel="stylesheet" href="/masthead.css">
   <link rel="stylesheet" href="/styles.css">
+  <script src="/viewer-presence.js" defer></script>
   <script src="/dashboard.js" defer></script>
 </head>
 <body>
   <header class="masthead">
     <div class="shell masthead-inner">
-      <div>
+      <div class="masthead-title">
         <p class="site-name" id="site-name">力控 CEMS</p>
         <h1>废气排放在线监控</h1>
       </div>
       <div class="connection">
         <div id="status" class="status" data-state="connecting" role="status"><span class="status-dot"></span><span id="status-text">正在连接</span></div>
-        <div class="timestamp"><span>最近采集</span> <time id="sample-time">—</time></div>
-        <div class="alarm-controls">
-          <span id="alarm-status" role="status" hidden></span>
-          <span id="alarm-audio-hint" role="status" hidden></span>
-          <button type="button" class="header-control" id="alarm-sound" aria-pressed="true">静音</button>
-          <button type="button" class="header-control" id="alarm-settings-open">阈值设置</button>
-          <button type="button" class="header-control" id="fill-width" hidden>铺满</button>
+        <div class="connection-details">
+          <div class="timestamp"><span>最近采集</span> <time id="sample-time">—</time><span class="viewer-count">在线查看 <span id="viewer-count">—</span> 人</span></div>
+          <div class="alarm-controls">
+            <span id="alarm-status" role="status" hidden></span>
+            <span id="alarm-audio-hint" role="status" hidden></span>
+            <select class="header-control" id="concentration-basis" aria-label="浓度口径" hidden>
+              <option value="measured">测量值</option>
+              <option value="standard" selected>标干值</option>
+            </select>
+            <span id="basis-error" role="status" hidden></span>
+            <button type="button" class="header-control" id="alarm-sound" aria-pressed="true">静音</button>
+            <button type="button" class="header-control" id="alarm-settings-open">阈值设置</button>
+            <a class="header-control history-link" id="history-link" href="/history" hidden>历史趋势</a>
+            <button type="button" class="header-control" id="fill-width" hidden>铺满</button>
+          </div>
         </div>
       </div>
     </div>
@@ -42,7 +52,7 @@
       <section class="panel" aria-labelledby="pollutants-title">
         <div class="panel-heading">
           <h2 id="pollutants-title">污染物浓度</h2>
-          <span class="unit">mg/m³</span>
+          <span class="unit" id="concentration-unit">mg/m³</span>
         </div>
         <div class="table-wrapper">
           <table aria-label="污染物浓度，单位毫克每立方米">
@@ -68,12 +78,12 @@
     </div>
     <section class="panel trend-panel" aria-labelledby="trend-title">
       <div class="panel-heading trend-heading">
-        <div><h2 id="trend-title">浓度值趋势</h2><p class="chart-subtitle"><span id="minute-window">本小时</span> · <span id="minute-current">截至当前</span> · <span id="minute-basis-label">标干分钟均值</span> · mg/m³ · 北京时间</p></div>
+        <div><h2 id="trend-title">浓度值趋势</h2><p class="chart-subtitle"><span id="minute-window">本小时</span> · <span id="minute-current">截至当前</span> · <span id="minute-basis-label">标干分钟均值</span><span id="minute-unit"> · mg/m³</span> · 北京时间</p></div>
         <div class="legend" aria-label="显示或隐藏趋势曲线">
           <button type="button" class="series" data-series="0" aria-pressed="true"><span class="swatch thc"></span>总烃</button>
           <button type="button" class="series" data-series="1" aria-pressed="true"><span class="swatch methane"></span>甲烷</button>
           <button type="button" class="series" data-series="2" aria-pressed="true"><span class="swatch nmhc"></span>非甲烷总烃</button>
-          <button type="button" class="series" id="average-series" aria-pressed="true"><span class="swatch average"></span>非甲烷总烃本小时均值 <span id="average-value">—</span></button>
+          <button type="button" class="series" id="average-series" aria-pressed="true"><span class="swatch average"></span><span id="average-name">非甲烷总烃本小时均值</span> <span id="average-value">—</span></button>
         </div>
       </div>
       <div class="chart-box minute-chart">
@@ -83,7 +93,7 @@
     </section>
     <section class="panel trend-panel hourly-panel" aria-labelledby="hourly-title">
       <div class="panel-heading">
-        <div><h2 id="hourly-title">非甲烷总烃小时统计</h2><p class="chart-subtitle">最近 12 个整小时 · <span id="hourly-concentration-label">标干浓度均值</span> · mg/m³ · 北京时间</p></div>
+        <div><h2 id="hourly-title">非甲烷总烃小时统计</h2><p class="chart-subtitle">最近 12 个整小时 · <span id="hourly-concentration-label">标干浓度均值</span><span id="hourly-unit"> · mg/m³</span> · 北京时间</p></div>
       </div>
       <div class="hourly-chart">
         <canvas id="hour-y-axis" aria-hidden="true"></canvas>
@@ -97,15 +107,15 @@
           </div>
         </div>
       </div>
-      <p id="hour-emission-caption" class="chart-caption">排放量（kg）<span class="scroll-hint">向右滑动查看更早时段</span></p>
+      <p id="hour-emission-caption" class="chart-caption">排放量（kg）<span id="emission-basis-note" hidden></span><span class="scroll-hint">向右滑动查看更早时段</span></p>
     </section>
     <footer><span>实时数据 · 页面约每 2 秒刷新</span><button type="button" id="refresh">立即刷新</button></footer>
   </main>
   <dialog id="alarm-settings" aria-labelledby="alarm-settings-title">
     <form id="alarm-settings-form">
       <h2 id="alarm-settings-title">非甲烷总烃报警阈值</h2>
-      <label>第一档 · 短报警 <span class="threshold-input"><input id="alarm-short" type="number" min="0" step="any" required> mg/m³</span></label>
-      <label>第二档 · 长报警 <span class="threshold-input"><input id="alarm-long" type="number" min="0" step="any" required> mg/m³</span></label>
+      <label>第一档 · 短报警 <span class="threshold-input"><input id="alarm-short" type="number" min="0" step="any" required> <span class="alarm-unit">mg/m³</span></span></label>
+      <label>第二档 · 长报警 <span class="threshold-input"><input id="alarm-long" type="number" min="0" step="any" required> <span class="alarm-unit">mg/m³</span></span></label>
       <p id="alarm-settings-error" role="alert" hidden></p>
       <div class="alarm-dialog-buttons">
         <button type="button" id="alarm-settings-cancel">取消</button>

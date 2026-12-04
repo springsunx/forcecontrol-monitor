@@ -11,11 +11,14 @@ if (!$OutputDir) { $OutputDir = Join-Path $source 'bin' }
 if (!(Test-Path -LiteralPath $OutputDir)) { New-Item -ItemType Directory -Path $OutputDir | Out-Null }
 $OutputDir = (Resolve-Path -LiteralPath $OutputDir).Path
 $compiler = Join-Path $env:windir 'Microsoft.NET\Framework\v4.0.30319\csc.exe'
-$files = @('Program.cs','RtuReader.cs','DurableStore.cs','DashboardSite.cs') | ForEach-Object { Join-Path $source $_ }
-$assets = @('index.html','styles.css','dashboard.js') | ForEach-Object {
+$files = @('Program.cs','RtuReader.cs','DurableStore.cs','HistoricalReports.cs','DashboardSite.cs','DashboardConfiguration.cs','CollectorWindowsService.cs',
+    'installer\CemsTray.cs','installer\CollectorSettingsForm.cs','installer\CollectorServiceControl.cs') |
+    ForEach-Object { Join-Path $source $_ }
+$assets = @('index.html','masthead.css','styles.css','dashboard.js','history.html','history.css','history.js','viewer-presence.js') | ForEach-Object {
     '/resource:' + (Join-Path $repo ('dashboard\public\' + $_)) + ',CemsDashboard.' + $_
 }
-$options = @('/nologo','/optimize+','/target:exe','/platform:x86','/codepage:65001','/r:System.Web.Extensions.dll')
+$options = @('/nologo','/optimize+','/target:exe','/platform:x86','/codepage:65001','/define:WIN7','/r:System.Web.Extensions.dll',
+    '/r:System.ServiceProcess.dll','/r:System.Windows.Forms.dll','/r:System.Drawing.dll')
 & $compiler @options @assets "/out:$OutputDir\SerialCollector.exe" @files
 if ($LASTEXITCODE) { throw 'Collector compilation failed.' }
 if ($SQLiteDll) {

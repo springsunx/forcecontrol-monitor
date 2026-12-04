@@ -17,6 +17,8 @@ const liveMaxAgeMs = 8000;
 const defaultAlarmThresholds = { short: 30, long: 40 };
 const assets = new Map([
   ["/", ["index.html", "text/html"]],
+  ["/masthead.css", ["masthead.css", "text/css"]],
+  ["/viewer-presence.js", ["viewer-presence.js", "text/javascript"]],
   ["/styles.css", ["styles.css", "text/css"]],
   ["/dashboard.js", ["dashboard.js", "text/javascript"]],
 ].map(([url, [file, type]]) => [url, {
@@ -125,6 +127,7 @@ function json(response, status, value) {
 }
 
 function createDashboard(config) {
+  const viewers = new Map();
   const stop = new AbortController();
   const timers = new Set();
   const started = Date.now();
@@ -206,10 +209,16 @@ function createDashboard(config) {
     if (request.method !== "GET") return response.writeHead(405, { Allow: "GET" }).end();
     if (url === "/healthz") return response.writeHead(200, { "Content-Type": "text/plain" }).end("ok\n");
     if (url === "/api/live") {
+      const now = performance.now();
+      for (const [id, seenAt] of viewers) {
+        if (now - seenAt >= 45000) viewers.delete(id);
+      }
+      const id = request.headers["x-cems-viewer"]?.toLowerCase();
+      if (/^[0-9a-f]{32}$/.test(id) && (viewers.size < 4096 || viewers.has(id))) viewers.set(id, now);
       const stale = Date.now() - (live?.time ?? started) > liveMaxAgeMs;
       const status = stale ? "offline" : !live ? "connecting"
         : displayedLiveFields.some(field => live.values[field] === null) ? "partial" : "live";
-      return json(response, 200, { status, siteName: config.siteName, sampledAt: live?.sampledAt ?? null, values: live?.values ?? {}, ...history, alarm: alarmSnapshot() });
+      return json(response, 200, { status, siteName: config.siteName, sampledAt: live?.sampledAt ?? null, onlineViewers: viewers.size, values: live?.values ?? {}, ...history, alarm: alarmSnapshot() });
     }
     const asset = assets.get(url);
     return asset ? response.writeHead(200, { "Content-Type": asset.type }).end(asset.body) : response.writeHead(404).end();

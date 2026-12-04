@@ -91,7 +91,7 @@ internal static class DirectTests
                 Require(history.Contains("\"nmhcEmissionKg\":1}"), "hourly mass sums the product of each valid minute's concentration and flow");
                 Require(history.Contains("\"nmhcStandard\":23,\"nmhcEmissionKg\":null"), "legacy rate alone does not supply mass");
                 CheckApi(database, live);
-                CheckDashboard(database, path + ".alarm.json");
+                CheckDashboard(database, path + ".serial.json", path + ".alarm.json", previousHour);
                 var stamp = hour + 3 * DurableStore.Minute;
                 var oldMethane = new Dictionary<string, double?> { { "methaneMeasured", 8 } };
                 database.Store(stamp, oldMethane, true);
@@ -122,20 +122,32 @@ internal static class DirectTests
                 duplicate.FinishBefore(stamp + DurableStore.Minute);
                 Require(!SerialCollector.Json(database.History(stamp + DurableStore.Minute)).Contains("\"nmhcMeasured\":88"), "one durable record per minute");
             }
-            Console.WriteLine("PASS read-only RTU, legacy HTTPS API contract, integrated dashboard, alarm settings and SQLite history");
+            CheckCustomFactor(path + ".custom.sqlite3");
+            Console.WriteLine("PASS read-only RTU, legacy HTTPS API, integrated display, custom factors, single-file alarms and SQLite history");
             return 0;
         }
         catch (Exception error) { Console.Error.WriteLine(error); return 1; }
         finally
         {
-            foreach (var file in new[] { path, path + "-wal", path + "-shm", path + ".alarm.json", path + ".alarm.json.tmp" }) File.Delete(file);
+            foreach (var file in new[] { path, path + "-wal", path + "-shm", path + ".serial.json", path + ".alarm.json",
+                path + ".custom.sqlite3", path + ".custom.sqlite3-wal", path + ".custom.sqlite3-shm" }) File.Delete(file);
         }
     }
 
-    private static void CheckDashboard(DurableStore database, string settingsFile)
+    private static void CheckDashboard(DurableStore database, string configPath, string settingsFile, long sampleHour)
     {
-        var config = new DirectConfig { DashboardEnabled = true, SiteName = "Win7 CEMS test", AlarmSettingsFile = settingsFile };
-        config.Points.Add("nmhcStandard", new RegisterPoint());
+        var original = new DirectConfig { DashboardEnabled = true, SiteName = "Win7 CEMS test", AlarmSettingsFile = settingsFile };
+        const string proxyOrigin = "https://monitor.example.test";
+        original.DashboardAllowedOrigins = new[] { proxyOrigin + ":443/" };
+        foreach (var key in DurableStore.LiveFields.Where(key => key != "oxygen"))
+            original.Points.Add(key, new RegisterPoint { Function = 4, Address = 232, Format = "f32" });
+        File.WriteAllText(configPath, SerialCollector.Json(original));
+        File.WriteAllText(settingsFile, "{\"short\":29,\"long\":42}");
+        var config = DirectConfig.Load(configPath);
+        config.PersistDashboard();
+        Require(config.Alarm.Short == 29 && config.Alarm.Long == 42 &&
+            !CollectorConfigFile.Has(CollectorConfigFile.Parse(File.ReadAllText(configPath)), "AlarmSettingsFile"),
+            "legacy thresholds are migrated to the unified config");
         var dashboard = new DashboardSite(config, database);
         var temporaryPort = new TcpListener(IPAddress.Loopback, 0);
         temporaryPort.Start();
@@ -161,6 +173,38 @@ internal static class DirectTests
                 Require(DashboardRequest(address + "/", 200).Contains("排放量（kg）"), "embedded current dashboard");
                 Require(DashboardRequest(address + "/styles.css", 200).Contains(".hour-emission"), "embedded styles");
                 Require(DashboardRequest(address + "/dashboard.js", 200).Contains("nmhcEmissionKg"), "embedded script");
+                Require(DashboardRequest(address + "/", 200).Contains("href=\"/history\"") &&
+                    DashboardRequest(address + "/history", 200).Contains("href=\"/\"") &&
+                    DashboardRequest(address + "/history.js", 200).Contains("/api/history/dates") &&
+                    DashboardRequest(address + "/history.css", 200).Contains("grid-template-areas: \"selection\" \"plots\""),
+                    "the live entry and responsive history page are embedded");
+                Require(DashboardRequest(address + "/", 200).Contains("href=\"/masthead.css\"") &&
+                    DashboardRequest(address + "/history", 200).Contains("href=\"/masthead.css\"") &&
+                    DashboardRequest(address + "/masthead.css", 200).Contains(".masthead-title h1"), "both pages use the shared masthead");
+                Require(DashboardRequest(address + "/", 200).Contains("/viewer-presence.js") &&
+                    DashboardRequest(address + "/history", 200).Contains("/viewer-presence.js") &&
+                    DashboardRequest(address + "/viewer-presence.js", 200).Contains("X-CEMS-Viewer"), "both pages load the viewer counter");
+                var firstViewer = Guid.NewGuid().ToString("N");
+                Require(DashboardRequest(address + "/api/status", 200, viewerId: "invalid").Contains("\"onlineViewers\":0") &&
+                    DashboardRequest(address + "/api/live", 200, viewerId: firstViewer).Contains("\"onlineViewers\":1") &&
+                    DashboardRequest(address + "/api/status", 200, viewerId: firstViewer.ToUpperInvariant()).Contains("\"onlineViewers\":1") &&
+                    DashboardRequest(address + "/api/status", 200, viewerId: Guid.NewGuid().ToString("N")).Contains("\"onlineViewers\":2") &&
+                    DashboardRequest(address + "/api/live", 200).Contains("\"onlineViewers\":2"),
+                    "live and history share a count of unique browser IDs and ignore ordinary API traffic");
+                var historyUrl = address + "/api/history";
+                var standardReport = DashboardRequest(historyUrl + "?period=24", 200);
+                Require(standardReport.Contains("\"validHours\":2,\"massHours\":1") && standardReport.Contains("\"total\":1") &&
+                    standardReport.Contains("\"flow\":900000"), "hourly history reuses minute quality, flow and mass rules");
+                Require(DashboardRequest(historyUrl + "?period=24&basis=measured", 200).Contains("\"mean\":21,\"total\":null"),
+                    "measured history uses measured readings and preserves unavailable mass");
+                Require(DashboardRequest(historyUrl + "?period=720", 200).Contains("\"daily\":true,\"hours\":720"), "30-day aggregation");
+                var date = HistoryDate.Label(sampleHour);
+                Require(DashboardRequest(historyUrl + "/dates?month=" + date.Substring(0, 7), 200).Contains("\"" + date + "\""),
+                    "date availability includes legacy minute readings");
+                DashboardRequest(historyUrl + "?start=" + date + "&end=" + date, 200);
+                DashboardRequest(historyUrl + "?start=1971-01-01&end=1971-01-01", 400);
+                DashboardRequest(historyUrl + "?start=2026-02-31&end=" + date, 400);
+                DashboardRequest(historyUrl + "/dates?month=2026-13", 400);
                 DashboardRequest(address + "/api/v1/live", 404);
                 Require(DashboardRequest(address + "/api/live", 200).Contains("\"status\":\"connecting\""), "initial dashboard state");
                 var values = DurableStore.LiveFields.ToDictionary(field => field, field => (double?)1);
@@ -168,47 +212,115 @@ internal static class DirectTests
                 values["oxygen"] = null;
                 dashboard.Publish(new LiveSample(DurableStore.Now(), values));
                 var reading = DashboardRequest(address + "/api/live", 200);
+                var status = DashboardRequest(address + "/api/status", 200);
+                Require(status.Contains("\"status\":\"live\"") && status.Contains("\"siteName\":\"Win7 CEMS test\"") &&
+                    !status.Contains("\"hourly\""), "history masthead reads live state without querying history");
                 Require(reading.Contains("\"status\":\"live\"") && reading.Contains("\"oxygen\":null"),
                     "a missing hidden point preserves live status");
                 Require(reading.Contains("\"historyBasis\":\"standard\"") && reading.Contains("\"nmhcEmissionKg\":1") &&
-                    reading.Contains("\"level\":\"short\"") && reading.Contains("\"siteName\":\"Win7 CEMS test\""),
-                    "dashboard exposes minute and hour history and strict thresholds");
+                    reading.Contains("\"level\":\"none\"") && reading.Contains("\"field\":\"nmhcStandard\"") &&
+                    reading.Contains("\"siteName\":\"Win7 CEMS test\""),
+                    "the default dashboard uses standard concentrations and the matching alarm field");
+                var savedBeforeSwitch = File.ReadAllText(configPath);
+                var measuredUrl = address + "/api/live?basis=measured";
+                DashboardRequest(address + "/api/display/basis", 405, address, "{\"basis\":\"measured\"}");
+                var measured = DashboardRequest(measuredUrl, 200);
+                Require(measured.Contains("\"concentrationBasis\":\"measured\"") && measured.Contains("\"field\":\"nmhcMeasured\"") &&
+                    measured.Contains("\"MinuteTrend\":[\"thcMeasured\",\"methaneMeasured\",\"nmhcMeasured\"]") &&
+                    measured.Contains("\"AverageField\":\"nmhcMeasured\"") && measured.Contains("\"HourlyField\":\"nmhcMeasured\"") &&
+                    measured.Contains("\"level\":\"short\"") && measured.Contains("\"nmhcEmissionKg\":1"),
+                    "the measured view uses measured trends, thresholds and alarm state");
+                var standard = DashboardRequest(address + "/api/live?basis=standard", 200);
+                Require(standard.Contains("\"HourlyField\":\"nmhcStandard\"") && standard.Contains("\"level\":\"none\"") &&
+                    DashboardRequest(measuredUrl, 200).Contains("\"level\":\"short\"") && File.ReadAllText(configPath) == savedBeforeSwitch,
+                    "two clients retain independent alarm views and do not write the configuration");
                 var partialValues = new Dictionary<string, double?>(values);
                 partialValues["humidity"] = null;
                 dashboard.Publish(new LiveSample(DurableStore.Now(), partialValues));
                 Require(DashboardRequest(address + "/api/live", 200).Contains("\"status\":\"partial\""),
                     "a missing visible point reports partial status");
-                var settings = address + "/api/alarm/settings";
+                var settings = address + "/api/alarm/settings?basis=measured";
                 DashboardRequest(settings, 403, "http://outside.invalid", "{\"short\":20,\"long\":21}");
+                DashboardRequest(settings, 403, "http://monitor.example.test", "{\"short\":20,\"long\":21}");
+                DashboardRequest(settings, 403, proxyOrigin + ":8443", "{\"short\":20,\"long\":21}");
+                DashboardRequest(settings, 403, proxyOrigin + "/test/..", "{\"short\":20,\"long\":21}");
+                DashboardRequest(settings, 403, proxyOrigin, "{\"short\":20,\"long\":21}", "cross-site");
                 DashboardRequest(settings, 400, address, "{\"short\":\"20\",\"long\":21}");
                 DashboardRequest(settings, 413, address, new string(' ', 1025));
                 Require(DashboardRequest(settings, 200, address, "{\"short\":20.5,\"long\":39}").Contains("\"level\":\"long\""),
                     "valid settings immediately reevaluate the latest reading");
-                DashboardRequest(settings, 200, address, "{\"short\":15,\"long\":38}");
+                DashboardRequest(settings, 200, proxyOrigin, "{\"short\":15,\"long\":38}", "same-origin");
                 dashboard.Publish(new LiveSample(DurableStore.Now() - 9000, values));
-                var stale = DashboardRequest(address + "/api/live", 200);
+                var stale = DashboardRequest(measuredUrl, 200);
                 Require(stale.Contains("\"status\":\"offline\"") && stale.Contains("\"dataAvailable\":false") &&
-                    stale.Contains("\"level\":\"long\""), "stale data preserves the previous alarm");
-                dashboard = new DashboardSite(config, database);
-                Require(DashboardRequest(address + "/api/live", 200).Contains("\"short\":15,\"long\":38"), "alarm settings survive restart");
+                    stale.Contains("\"level\":\"long\"") && DashboardRequest(address + "/api/live", 200).Contains("\"level\":\"none\""),
+                    "stale data preserves the previous alarm separately for each basis");
+                dashboard = new DashboardSite(DirectConfig.Load(configPath), database);
+                var restarted = DashboardRequest(address + "/api/live", 200);
+                Require(restarted.Contains("\"short\":15,\"long\":38") &&
+                    restarted.Contains("\"concentrationBasis\":\"standard\""), "alarm thresholds survive restart and the default remains standard");
                 File.WriteAllText(settingsFile, "{");
-                dashboard = new DashboardSite(config, database);
-                Require(DashboardRequest(address + "/api/live", 200).Contains("\"short\":30,\"long\":40"),
-                    "invalid alarm settings do not prevent the collector and dashboard from starting");
+                dashboard = new DashboardSite(DirectConfig.Load(configPath), database);
+                Require(DashboardRequest(address + "/api/live", 200).Contains("\"short\":15,\"long\":38"),
+                    "a legacy alarm document cannot override unified settings");
+                var saved = CollectorConfigFile.Parse(File.ReadAllText(configPath));
+                Require(CollectorConfigFile.Has(saved, "Alarm") && CollectorConfigFile.Has(saved, "Dashboard") &&
+                    CollectorConfigFile.Has(saved, "Points"), "saving an alarm preserves display and point definitions");
             }
             finally { listener.Stop(); serving.Join(5000); }
         }
     }
 
-    private static string DashboardRequest(string url, int status, string origin = null, string json = null)
+    private static void CheckCustomFactor(string path)
+    {
+        var config = new DirectConfig
+        {
+            DashboardEnabled = true,
+            Dashboard = new DashboardConfiguration
+            {
+                Pollutants = new[] { new PollutantDisplay { Name = "二氧化硫", Measured = "sulfurWet", Standard = "sulfur", Decimals = 3 } },
+                Parameters = new[] { new ParameterDisplay { Name = "标况流量", Field = "flow", Unit = "Nm³/h" } },
+                MinuteTrend = new[] { "sulfur" }, AverageField = "sulfur", HourlyField = "sulfur", EmissionFlow = "flow",
+            },
+            Alarm = new CollectorAlarm { Field = "sulfur", Short = 10, Long = 30 },
+        };
+        foreach (var key in new[] { "sulfur", "sulfurWet", "flow" })
+            config.Points.Add(key, new RegisterPoint { Function = 4, Address = 232, Format = "f32" });
+        config.Dashboard.Validate(config.Points);
+        var now = DurableStore.Now();
+        var hour = now - now % DurableStore.Hour;
+        var values = new Dictionary<string, double?> { { "sulfur", 20 }, { "sulfurWet", 12 }, { "flow", 30000 } };
+        using (var database = new DurableStore(path, 1, 1, config))
+        {
+            var minute = new MinuteAccumulator(database, 1);
+            minute.Add(hour - DurableStore.Hour - DurableStore.Minute,
+                new Dictionary<string, double?> { { "sulfur", 60 }, { "flow", 30000 } });
+            minute.Add(hour - DurableStore.Minute, values);
+            minute.Add(hour, values);
+            minute.FinishBefore(hour + DurableStore.Minute);
+        }
+        using (var database = new DurableStore(path, 1, 1, config))
+        {
+            var history = SerialCollector.Json(database.History(hour + DurableStore.Minute));
+            Require(history.Split(new[] { "\"sulfur\":20" }, StringSplitOptions.None).Length == 3 &&
+                history.Split(new[] { "\"sulfurWet\":12" }, StringSplitOptions.None).Length == 3 &&
+                history.Contains("\"sulfur\":20,\"sulfurWet\":12,\"nmhcEmissionKg\":0.01,\"emissionKgByBasis\":{\"measured\":0.006,\"standard\":0.01}") &&
+                history.Contains("\"emissionKgByBasis\":{\"measured\":null,\"standard\":0.03}"),
+                "both bases persist and hourly mass uses the selected concentration with independent quality checks");
+        }
+    }
+
+    private static string DashboardRequest(string url, int status, string origin = null, string json = null, string fetchSite = null, string viewerId = null)
     {
         var request = (HttpWebRequest)WebRequest.Create(url);
         request.Proxy = null;
         request.Timeout = 5000;
+        if (viewerId != null) request.Headers["X-CEMS-Viewer"] = viewerId;
         if (json != null)
         {
             request.Method = "PUT";
             request.Headers["Origin"] = origin;
+            if (fetchSite != null) request.Headers["Sec-Fetch-Site"] = fetchSite;
             request.ContentType = "application/json";
             var body = Encoding.UTF8.GetBytes(json);
             request.ContentLength = body.Length;

@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>历史趋势 · 废气排放在线监控</title>
+  <link rel="stylesheet" href="/masthead.css">
+  <link rel="stylesheet" href="/history.css">
+  <script src="/viewer-presence.js" defer></script>
+  <script src="/history.js" defer></script>
+</head>
+<body>
+
+
+<div id="cems-history">
+  <header class="masthead">
+    <div class="masthead-inner">
+      <div class="masthead-title">
+        <p class="site-name" id="cems-history-site">CEMS</p>
+        <h1>废气排放在线监控</h1>
+      </div>
+      <div class="connection">
+        <div id="status" class="status" data-state="connecting" role="status"><span class="status-dot"></span><span id="status-text">正在连接</span></div>
+        <div class="connection-details">
+          <div class="timestamp"><span>最近采集</span> <time id="sample-time">—</time><span class="viewer-count">在线查看 <span id="viewer-count">—</span> 人</span></div>
+          <div class="alarm-controls"><a class="header-control history-link cems-back" href="/">返回实时看板</a></div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="cems-main">
+    <div class="cems-title-row">
+      <div>
+        <h2>历史趋势</h2>
+        <div class="cems-history-meta">
+          <p id="cems-history-dates"></p>
+          <p id="cems-load-status" role="status" hidden></p>
+        </div>
+      </div>
+      <div class="cems-filters">
+        <div class="cems-periods" role="group" aria-label="时间范围">
+          <button type="button" class="cursor-interaction" data-period="24" aria-pressed="false">近 24 小时</button>
+          <button type="button" class="cursor-interaction" data-period="168" aria-pressed="true">近 7 天</button>
+          <button type="button" class="cursor-interaction" data-period="720" aria-pressed="false">近 30 天</button>
+        </div>
+        <div class="cems-range-picker" role="group" aria-label="自选查询日期">
+          <div class="cems-range-dates">
+            <button class="cursor-interaction" id="cems-history-start" type="button" aria-controls="cems-calendar" aria-expanded="false">开始日期</button>
+            <span aria-hidden="true">至</span>
+            <button class="cursor-interaction" id="cems-history-end" type="button" aria-controls="cems-calendar" aria-expanded="false">结束日期</button>
+          </div>
+          <button class="cems-range-apply cursor-interaction" type="button" id="cems-history-query">查询</button>
+          <div id="cems-calendar" role="group" aria-label="选择有数据的日期" hidden>
+            <div class="cems-calendar-head">
+              <button class="cursor-interaction" id="cems-month-prev" type="button" aria-label="上个月">‹</button>
+              <strong id="cems-month" aria-live="polite"></strong>
+              <button class="cursor-interaction" id="cems-month-next" type="button" aria-label="下个月">›</button>
+            </div>
+            <div class="cems-calendar-grid cems-weekdays" aria-hidden="true"><span>一</span><span>二</span><span>三</span><span>四</span><span>五</span><span>六</span><span>日</span></div>
+            <div class="cems-calendar-grid" id="cems-days"></div>
+            <p class="cems-calendar-hint">灰色日期无有效记录</p>
+          </div>
+          <p id="cems-range-error" role="alert" hidden></p>
+        </div>
+        <label class="cems-basis">
+          <span>浓度口径</span>
+          <select class="cursor-interaction" id="cems-history-basis">
+            <option value="standard">标干值</option>
+            <option value="measured">测量值</option>
+          </select>
+        </label>
+      </div>
+    </div>
+
+    <dl class="cems-summary" aria-label="所选时间范围汇总">
+      <div><dt id="cems-mean-label">平均浓度</dt><dd><strong id="cems-mean">—</strong> <span class="cems-concentration-unit">mg/m³</span></dd></div>
+      <div id="cems-mass-summary"><dt>累计排放量</dt><dd><strong id="cems-total">—</strong> <span>kg</span></dd></div>
+      <div><dt>有效小时</dt><dd><strong id="cems-coverage">—</strong> <span id="cems-hours-total"></span></dd></div>
+    </dl>
+
+    <div class="cems-chart-panel">
+      <div class="cems-chart-stack">
+        <section class="cems-plot cems-concentration">
+          <div class="cems-plot-heading">
+            <h2><strong id="cems-concentration-title">非甲烷总烃浓度</strong> <span class="cems-concentration-unit">mg/m³</span></h2>
+            <div class="cems-plot-notes">
+              <span class="cems-gap-legend"><span aria-hidden="true"></span>缺测时段</span>
+              <span class="cems-grain">小时均值</span>
+            </div>
+          </div>
+          <canvas class="cursor-interaction" data-chart="concentration" role="img" aria-label="非甲烷总烃浓度趋势"></canvas>
+        </section>
+        <section class="cems-plot cems-emissions">
+          <div class="cems-plot-heading"><h2><strong id="cems-emissions-title">非甲烷总烃排放量</strong> <span>kg</span></h2><span class="cems-grain">每小时</span></div>
+          <canvas class="cursor-interaction" data-chart="mass" role="img" aria-label="非甲烷总烃排放量柱状图"></canvas>
+        </section>
+        <div class="cems-timeline">
+          <label for="cems-history-position">时间定位</label>
+          <div class="cems-track">
+            <canvas data-chart="overview" aria-hidden="true"></canvas>
+            <input class="cursor-interaction" type="range" id="cems-history-position" min="0" max="0" value="0" disabled>
+          </div>
+        </div>
+      </div>
+
+      <aside class="cems-inspect" aria-label="同一时段的读数">
+        <span class="cems-inspect-label">选中时段</span>
+        <strong id="cems-selection-time"></strong>
+        <dl>
+          <div><dt><span class="cems-dot cems-dot-conc"></span><span id="cems-selected-name">非甲烷总烃</span></dt><dd><strong id="cems-selected-conc">—</strong><small class="cems-concentration-unit">mg/m³</small></dd></div>
+          <div id="cems-mass-readout"><dt><span class="cems-dot cems-dot-mass"></span>排放量</dt><dd><strong id="cems-selected-mass">—</strong><small>kg</small></dd></div>
+        </dl>
+        <div id="cems-selected-quality" class="cems-quality"></div>
+      </aside>
+    </div>
+
+    <section class="cems-other" aria-labelledby="cems-parameter-title">
+      <div class="cems-parameter-grid">
+        <div class="cems-parameter">
+          <div class="cems-param-head">
+            <div class="cems-param-choice">
+              <h2 id="cems-parameter-title">烟气参数</h2>
+              <label for="cems-parameter-first" class="cems-sr">第一项烟气参数</label>
+              <select class="cursor-interaction" id="cems-parameter-first"></select>
+            </div>
+            <span><strong id="cems-parameter-first-value">—</strong> <small id="cems-parameter-first-unit"></small></span>
+          </div>
+          <canvas class="cursor-interaction" data-chart="first" role="img" aria-label="烟气流量趋势"></canvas>
+        </div>
+        <div class="cems-parameter">
+          <div class="cems-param-head">
+            <div class="cems-param-choice">
+              <h2>烟气参数</h2>
+              <label for="cems-parameter-second" class="cems-sr">第二项烟气参数</label>
+              <select class="cursor-interaction" id="cems-parameter-second"></select>
+            </div>
+            <span><strong id="cems-parameter-second-value">—</strong> <small id="cems-parameter-second-unit"></small></span>
+          </div>
+          <canvas class="cursor-interaction" data-chart="second" role="img" aria-label="烟气温度趋势"></canvas>
+        </div>
+      </div>
+    </section>
+    <span id="cems-history-announcement" class="cems-sr" aria-live="polite"></span>
+    <span class="cems-paint" aria-hidden="true"></span>
+  </main>
+</div>
+
+
+</body>
+</html>

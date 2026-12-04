@@ -4,7 +4,7 @@ param(
     [int]$Port = 8786,
     [string]$RemoteScope = 'LocalSubnet',
     [string]$InstallDir,
-    [string]$TaskName = 'CEMS-Integrated',
+    [Alias('TaskName')][string]$ServiceName = 'CEMS-Integrated',
     [string]$ProfilePath,
     [switch]$CheckOnly,
     [switch]$HoldWindow
@@ -78,28 +78,11 @@ function Get-Digest([string]$file) {
     finally { $stream.Close(); $sha.Clear() }
 }
 
-function New-BootTask($scheduler, $folder, [string]$name, [string]$program, [string]$config) {
-    $task = $scheduler.NewTask(0)
-    $task.RegistrationInfo.Description = 'CEMS Modbus RTU collector and local dashboard'
-    $task.Principal.UserId = 'SYSTEM'
-    $task.Principal.LogonType = 5
-    $task.Principal.RunLevel = 1
-    $task.Settings.MultipleInstances = 2
-    $task.Settings.ExecutionTimeLimit = 'PT0S'
-    $task.Settings.DisallowStartIfOnBatteries = $false
-    $task.Settings.StopIfGoingOnBatteries = $false
-    $task.Settings.RestartCount = 3
-    $task.Settings.RestartInterval = 'PT1M'
-    $boot = $task.Triggers.Create(8)
-    $boot.Delay = 'PT15S'
-    $timer = $task.Triggers.Create(1)
-    $timer.StartBoundary = [DateTime]::Now.AddMinutes(1).ToString('yyyy-MM-ddTHH:mm:ss')
-    $timer.Repetition.Interval = 'PT1M'
-    $action = $task.Actions.Create(0)
-    $action.Path = $program
-    $action.Arguments = '"' + $config + '"'
-    $action.WorkingDirectory = Split-Path -Parent $program
-    return $folder.RegisterTaskDefinition($name, $task, 2, 'SYSTEM', $null, 5)
+function Install-WindowsService([string]$name,[string]$imagePath) {
+    New-Service -Name $name -BinaryPathName $imagePath -DisplayName ('CEMS 采集与看板 (' + $name + ')') -StartupType Automatic | Out-Null
+    $sc = Join-Path $env:SystemRoot 'System32\sc.exe'
+    [void](Invoke-Native $sc @('failure',$name,'reset=','86400','actions=','restart/30000/restart/60000/restart/120000'))
+    [void](Invoke-Native $sc @('failureflag',$name,'1'))
 }
 
 function Read-Dashboard([string]$url) {
@@ -113,6 +96,20 @@ function Read-Dashboard([string]$url) {
     finally { $stream.Close(); $response.Close() }
 }
 
+function Test-InstrumentReadings($values, $points, $requiredFields) {
+    if ($null -eq $values) { return $false }
+    if ($requiredFields.Count) {
+        foreach ($field in $requiredFields) {
+            if ($null -eq $values[$field]) { return $false }
+        }
+        return $true
+    }
+    foreach ($field in $points.Keys) {
+        if ($field -ne 'dataFlag' -and $null -ne $values[$field]) { return $true }
+    }
+    return $false
+}
+
 function Install-Collector {
     $os = Get-WmiObject Win32_OperatingSystem
     if ($os.Version -notlike '6.1.*' -or $os.ProductType -ne 1 -or $os.ServicePackMajorVersion -lt 1) {
@@ -120,7 +117,7 @@ function Install-Collector {
     }
     $framework = Get-ItemProperty -LiteralPath 'HKLM:\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full' -ErrorAction SilentlyContinue
     if (!$framework -or $framework.Release -lt 379893) { throw '请先安装 .NET Framework 4.5.2 或更高版本。' }
-    if ($Port -lt 1 -or $Port -gt 65535 -or $TaskName -notmatch '^[A-Za-z0-9_-]+$') { throw '端口或任务名称无效。' }
+    if ($Port -lt 1 -or $Port -gt 65535 -or $ServiceName -notmatch '^[A-Za-z0-9_-]{1,64}$') { throw '端口或服务名称无效。' }
     if (!$InstallDir) { $InstallDir = Join-Path $env:ProgramData 'CEMS-Integrated' }
     $InstallDir = [IO.Path]::GetFullPath($InstallDir)
     if ($InstallDir -notmatch '^[A-Za-z]:\\.+' -or ((Test-Path -LiteralPath $InstallDir) -and
@@ -182,12 +179,20 @@ function Install-Collector {
         foreach ($field in @('BindAddress','Port','SerialPort','UseHttps','DashboardEnabled','TokenFile','DatabaseFile','AlarmSettingsFile')) {
             if ($settings.ContainsKey($field)) { throw "仪表配置中不能预设 $field" }
         }
-        $hostSettings = '{{"BindAddress":"{0}","Port":{1},"SerialPort":"{2}","UseHttps":false,"DashboardEnabled":true,"DatabaseFile":"measurements.sqlite3","AlarmSettingsFile":"alarm-settings.json",'
+        $hostSettings = '{{"BindAddress":"{0}","Port":{1},"SerialPort":"{2}","UseHttps":false,"DashboardEnabled":true,"DatabaseFile":"measurements.sqlite3",'
         $configText = ($hostSettings -f $BindAddress, $Port, $SerialPort) + $profile.Substring(1)
     }
 
     $addressPort = "$($BindAddress):$Port"
     $url = "http://$addressPort/"
+    $deployment = $json.DeserializeObject($configText)
+    $requiredFields = @()
+    if ($deployment['Dashboard']) {
+        $dashboard = $deployment['Dashboard']
+        $requiredFields = @($dashboard['HourlyField'],$dashboard['EmissionFlow'] | Where-Object { $_ } | Select-Object -Unique)
+    } elseif ($deployment['Points'].ContainsKey('nmhcStandard') -and $deployment['Points'].ContainsKey('flow')) {
+        $requiredFields = @('nmhcStandard','flow')
+    }
     $staged = [IO.Path]::GetTempFileName()
     $packagedProgram = Join-Path $package 'SerialCollector.exe'
     try {
@@ -196,21 +201,19 @@ function Install-Collector {
         $scheduler = New-Object -ComObject 'Schedule.Service'
         $scheduler.Connect()
         $folder = $scheduler.GetFolder('\')
-        $task = $null
-        foreach ($entry in $folder.GetTasks(1)) { if ($entry.Name -ieq $TaskName) { $task = $entry; break } }
-        if ($task) {
-            $definition = $task.Definition
-            if (!$existing -or !$task.Enabled -or $definition.Actions.Count -ne 1 -or $definition.Actions.Item(1).Path -ine $program -or
-                $definition.Actions.Item(1).Arguments -ne ('"' + $configPath + '"') -or $definition.Principal.LogonType -ne 5) {
-                throw '已存在另一同名任务，或任务处于禁用状态。'
-            }
+        $legacyTask = @($folder.GetTasks(1) | Where-Object { $_.Name -ieq $ServiceName -and $_.Enabled })
+        if ($legacyTask.Count) { throw '此名称已有任务计划版，需要迁移后才能启用 Windows 服务版。' }
+        $imagePath = '"' + $program + '" --service "' + $configPath + '" ' + $ServiceName
+        $service = Get-WmiObject Win32_Service -Filter ('Name="' + $ServiceName + '"')
+        if ($service -and (!$existing -or $service.PathName -ine $imagePath -or $service.StartMode -eq 'Disabled')) {
+            throw '已存在另一同名服务，或服务处于禁用状态。'
         }
         $reservation = Invoke-Native $netsh @('http','show','urlacl',"url=$url") -Optional
         $hasReservation = $reservation -match [regex]::Escape($url)
         if ($hasReservation -and (!$existing -or $reservation -notmatch 'D:\(A;;GX;;;SY\)')) {
             throw "网页地址 $url 已被其他程序保留。"
         }
-        $running = $task -and $task.GetInstances(0).Count -eq 1
+        $running = $service -and $service.State -eq 'Running'
         if (!$running -and (Test-Listener $BindAddress $Port)) { throw "端口 $addressPort 正由其他程序使用。" }
         Write-Host "网页地址 $url"
         Write-Host "采集串口 $SerialPort"
@@ -219,8 +222,8 @@ function Install-Collector {
 
         if (!$running) {
             $probe = $json.DeserializeObject((Invoke-Native $packagedProgram @('--probe',$staged)).Trim())
-            if ($null -eq $probe['values']['nmhcStandard'] -or $null -eq $probe['values']['flow']) {
-                throw '未读到非甲烷总烃标干值和标况流量，请核对串口和仪表寄存器。'
+            if (!(Test-InstrumentReadings $probe['values'] $deployment['Points'] $requiredFields)) {
+                throw '未读到配置所需的实时点位，请核对串口和仪表寄存器。'
             }
         }
         foreach ($name in $payload) {
@@ -244,22 +247,29 @@ function Install-Collector {
             [void](Invoke-Native $netsh @('advfirewall','firewall','add','rule',"name=$ruleName",'dir=in','action=allow','protocol=TCP',
                 "localip=$BindAddress","localport=$Port","remoteip=$scopes",'profile=any'))
         }
-        if (!$task) { $task = New-BootTask $scheduler $folder $TaskName $program $configPath }
-        if ($task.GetInstances(0).Count -eq 0) { [void]$task.Run($null) }
+        if (!$service) { Install-WindowsService $ServiceName $imagePath }
+        if (!$running) { Start-Service -Name $ServiceName }
         for ($attempt = 0; $attempt -lt 10; $attempt++) {
             try {
                 $page = Read-Dashboard ($url + 'api/live')
                 $status = $json.DeserializeObject($page)
                 if ($status['sampledAt'] -and $status['status'] -ne 'offline' -and
-                    $null -ne $status['values']['nmhcStandard'] -and $null -ne $status['values']['flow']) {
+                    (Test-InstrumentReadings $status['values'] $deployment['Points'] $requiredFields)) {
                     Write-Host "采集和网页均已启动。电脑或手机打开 $url" -ForegroundColor Green
                     Write-Host "程序和 SQLite 目录 $InstallDir"
+                    $operator = [Security.Principal.WindowsIdentity]::GetCurrent()
+                    if (!$operator.IsSystem) {
+                        . (Join-Path $package 'Install-Tray.ps1')
+                        Install-CemsTray -UserSid $operator.User.Value -TaskName ($ServiceName + '-Tray') -BoardUrl $url `
+                            -ConfigPath $configPath -ServiceName $ServiceName
+                        Write-Host 'Windows 通知区域已配置 CEMS 图标，可右键打开看板或修改采集参数。'
+                    }
                     return
                 }
             } catch [Net.WebException] { }
             Start-Sleep -Milliseconds 750
         }
-        throw '开机任务已配置，但未读到实时数据。请核对串口、仪表和任务状态，再运行安装程序检查。'
+        throw 'Windows 服务已配置，但未读到实时数据。请核对串口、仪表和服务状态，再运行安装程序检查。'
     } finally { Remove-Item -LiteralPath $staged }
 }
 
@@ -268,7 +278,7 @@ try {
     $principal = New-Object Security.Principal.WindowsPrincipal($identity)
     if (!$principal.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator) -and !$CheckOnly) {
         if (!$HoldWindow -or $BindAddress -or $SerialPort -or $InstallDir -or $ProfilePath -or $portExplicit -or
-            $scopeExplicit -or $TaskName -ne 'CEMS-Integrated') { throw '带自定义参数时，请在管理员 PowerShell 中运行。' }
+            $scopeExplicit -or $ServiceName -ne 'CEMS-Integrated') { throw '带自定义参数时，请在管理员 PowerShell 中运行。' }
         $arguments = '-NoLogo -NoProfile -ExecutionPolicy Bypass -File "' + $scriptPath + '" -HoldWindow'
         $elevated = Start-Process -FilePath (Join-Path $PSHOME 'powershell.exe') -ArgumentList $arguments -Verb RunAs -Wait -PassThru
         exit $elevated.ExitCode

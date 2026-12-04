@@ -14,6 +14,30 @@
   "MinimumMinutesPerHour": 45,
   "NormalFlag": 0,
   "EmissionRateFromStandardFlow": true,
+  "Alarm": {
+    "Enabled": true,
+    "Field": "nmhcMeasured",
+    "Short": 30,
+    "Long": 40
+  },
+  "Dashboard": {
+    "Pollutants": [
+      {"Name":"总烃","Measured":"thcMeasured","Standard":"thcStandard","Converted":"thcConverted","Unit":"mg/m³","Decimals":2},
+      {"Name":"甲烷","Measured":"methaneMeasured","Standard":"methaneStandard","Converted":"methaneConverted","Unit":"mg/m³","Decimals":2},
+      {"Name":"非甲烷总烃","Measured":"nmhcMeasured","Standard":"nmhcStandard","Converted":"nmhcConverted","Unit":"mg/m³","Decimals":2}
+    ],
+    "Parameters": [
+      {"Field":"temperature","Name":"烟气温度","Unit":"°C","Decimals":2},
+      {"Field":"velocity","Name":"烟气流速","Unit":"m/s","Decimals":2},
+      {"Field":"pressure","Name":"烟气压强","Unit":"kPa","Decimals":2},
+      {"Field":"flow","Name":"烟气流量","Unit":"Nm³/h","Decimals":0},
+      {"Field":"humidity","Name":"烟气湿度","Unit":"%","Decimals":2}
+    ],
+    "MinuteTrend": ["thcStandard","methaneStandard","nmhcStandard"],
+    "AverageField": "nmhcStandard",
+    "HourlyField": "nmhcStandard",
+    "EmissionFlow": "flow"
+  },
   "Points": {
     "thcMeasured": {
       "Function": 4,

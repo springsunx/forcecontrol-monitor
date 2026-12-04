@@ -17,7 +17,7 @@ internal sealed class DirectHistory
     }
 }
 
-internal sealed class DurableStore : IDisposable
+internal sealed partial class DurableStore : IDisposable
 {
     internal static readonly string[] LiveFields = {
         "thcMeasured", "thcStandard", "thcConverted", "methaneMeasured", "methaneStandard", "methaneConverted",
@@ -34,10 +34,16 @@ internal sealed class DurableStore : IDisposable
     private readonly object gate = new object();
     private IntPtr db;
     private readonly int minSeconds, minMinutes;
+    private readonly string[] customFields;
+    private readonly DashboardConfiguration dashboard;
+    internal string[] StoredMinuteFields { get; private set; }
 
-    internal DurableStore(string path, int minimumSeconds, int minimumMinutes)
+    internal DurableStore(string path, int minimumSeconds, int minimumMinutes, DirectConfig config = null)
     {
         minSeconds = minimumSeconds; minMinutes = minimumMinutes;
+        dashboard = config == null ? null : config.Dashboard;
+        customFields = config == null ? new string[0] : config.OutputFields().Except(MinuteFields).ToArray();
+        StoredMinuteFields = MinuteFields.Concat(customFields).ToArray();
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(path)));
         var result = Sqlite.Open(Utf8(Path.GetFullPath(path)), out db, 6 | 0x10000, IntPtr.Zero);
         try
@@ -50,6 +56,8 @@ internal sealed class DurableStore : IDisposable
                 string.Join(", ", Fields.Select(x => x + " REAL").ToArray()) + ")");
             Execute("CREATE TABLE IF NOT EXISTS minute_samples (minute_ms INTEGER PRIMARY KEY, " +
                 string.Join(", ", MinuteFields.Select(x => x + " REAL").ToArray()) + ")");
+            if (customFields.Length != 0)
+                Execute("CREATE TABLE IF NOT EXISTS minute_point_values (minute_ms INTEGER NOT NULL, point TEXT NOT NULL, value REAL NOT NULL, PRIMARY KEY (minute_ms, point))");
         }
         catch { Dispose(); throw; }
     }
@@ -101,16 +109,116 @@ internal sealed class DurableStore : IDisposable
         var sql = "INSERT OR IGNORE INTO minute_samples VALUES (" + string.Join(",", Enumerable.Repeat("?", MinuteFields.Length + 1).ToArray()) + ")";
         lock (gate)
         {
-            var statement = Prepare(sql);
+            if (customFields.Length != 0) Execute("BEGIN IMMEDIATE");
             try
             {
-                Check(Sqlite.BindLong(statement, 1, minute));
-                for (var i = 0; i < values.Length; i++)
-                    Check(values[i].HasValue ? Sqlite.BindDouble(statement, i + 2, values[i].Value) : Sqlite.BindNull(statement, i + 2));
-                Step(statement, 101);
+                var statement = Prepare(sql);
+                try
+                {
+                    Check(Sqlite.BindLong(statement, 1, minute));
+                    for (var i = 0; i < MinuteFields.Length; i++)
+                        Check(values[i].HasValue ? Sqlite.BindDouble(statement, i + 2, values[i].Value) : Sqlite.BindNull(statement, i + 2));
+                    Step(statement, 101);
+                }
+                finally { Sqlite.Finalize(statement); }
+                if (customFields.Length != 0)
+                {
+                    for (var i = 0; i < customFields.Length; i++)
+                    {
+                        var value = values[MinuteFields.Length + i];
+                        if (!value.HasValue) continue;
+                        statement = Prepare("INSERT OR IGNORE INTO minute_point_values (minute_ms, point, value) VALUES (?, ?, ?)");
+                        try
+                        {
+                            Check(Sqlite.BindLong(statement, 1, minute));
+                            Check(Sqlite.BindText(statement, 2, Utf8(customFields[i]), -1, new IntPtr(-1)));
+                            Check(Sqlite.BindDouble(statement, 3, value.Value));
+                            Step(statement, 101);
+                        }
+                        finally { Sqlite.Finalize(statement); }
+                    }
+                    Execute("COMMIT");
+                }
             }
-            finally { Sqlite.Finalize(statement); }
+            catch
+            {
+                if (customFields.Length != 0) Execute("ROLLBACK");
+                throw;
+            }
         }
+    }
+
+    private Dictionary<long, double?[]> ReadMinutes(long begin, long end, string[] reported)
+    {
+        var standardFields = reported.Where(MinuteFields.Contains).ToArray();
+        var legacyFields = standardFields.Where(Fields.Contains).ToArray();
+        var index = reported.Select((name, position) => new { name, position }).ToDictionary(item => item.name, item => item.position);
+        var averages = string.Join(", ", legacyFields.Select(f =>
+            "CASE WHEN COUNT(DISTINCT CASE WHEN " + f + " IS NOT NULL THEN sampled_ms / 1000 END) >= ? THEN AVG(" + f + ") END").ToArray());
+        var minutes = new Dictionary<long, double?[]>();
+        lock (gate)
+        {
+            if (legacyFields.Length != 0)
+            {
+                var s = Prepare("SELECT sampled_ms / 60000 * 60000 AS minute, " + averages +
+                    " FROM samples WHERE valid=1 AND sampled_ms>=? AND sampled_ms<? GROUP BY minute");
+                try
+                {
+                    for (var i = 0; i < legacyFields.Length; i++) Check(Sqlite.BindLong(s, i + 1, minSeconds));
+                    Check(Sqlite.BindLong(s, legacyFields.Length + 1, begin));
+                    Check(Sqlite.BindLong(s, legacyFields.Length + 2, end));
+                    while (Step(s, 100, 101) == 100)
+                    {
+                        var row = new double?[reported.Length];
+                        for (var i = 0; i < legacyFields.Length; i++) row[index[legacyFields[i]]] = Value(s, i + 1);
+                        minutes.Add(Sqlite.ColumnLong(s, 0), row);
+                    }
+                }
+                finally { Sqlite.Finalize(s); }
+            }
+            if (standardFields.Length != 0)
+            {
+                var s = Prepare("SELECT minute_ms, " + string.Join(", ", standardFields) +
+                    " FROM minute_samples WHERE minute_ms>=? AND minute_ms<?");
+                try
+                {
+                    Check(Sqlite.BindLong(s, 1, begin));
+                    Check(Sqlite.BindLong(s, 2, end));
+                    while (Step(s, 100, 101) == 100)
+                    {
+                        var stamp = Sqlite.ColumnLong(s, 0);
+                        double?[] row;
+                        if (!minutes.TryGetValue(stamp, out row)) minutes.Add(stamp, row = new double?[reported.Length]);
+                        for (var i = 0; i < standardFields.Length; i++)
+                        {
+                            var position = index[standardFields[i]];
+                            row[position] = Value(s, i + 1) ?? row[position];
+                        }
+                    }
+                }
+                finally { Sqlite.Finalize(s); }
+            }
+            if (reported.Any(customFields.Contains))
+            {
+                var s = Prepare("SELECT minute_ms, point, value FROM minute_point_values WHERE minute_ms>=? AND minute_ms<?");
+                try
+                {
+                    Check(Sqlite.BindLong(s, 1, begin));
+                    Check(Sqlite.BindLong(s, 2, end));
+                    while (Step(s, 100, 101) == 100)
+                    {
+                        int column;
+                        if (!index.TryGetValue(Marshal.PtrToStringAnsi(Sqlite.ColumnText(s, 1)), out column)) continue;
+                        var stamp = Sqlite.ColumnLong(s, 0);
+                        double?[] row;
+                        if (!minutes.TryGetValue(stamp, out row)) minutes.Add(stamp, row = new double?[reported.Length]);
+                        row[column] = Value(s, 2);
+                    }
+                }
+                finally { Sqlite.Finalize(s); }
+            }
+        }
+        return minutes;
     }
 
     internal DirectHistory History(long now)
@@ -118,52 +226,29 @@ internal sealed class DurableStore : IDisposable
         var hour = now - now % Hour;
         var end = now - now % Minute;
         var begin = hour - 12 * Hour;
-        var averages = string.Join(", ", HistoryFields.Select(f =>
-            "CASE WHEN COUNT(DISTINCT CASE WHEN " + f + " IS NOT NULL THEN sampled_ms / 1000 END) >= ? THEN AVG(" + f + ") END").ToArray());
-        var minutes = new Dictionary<long, double?[]>();
-        lock (gate)
-        {
-            var s = Prepare("SELECT sampled_ms / 60000 * 60000 AS minute, " + averages +
-                " FROM samples WHERE valid=1 AND sampled_ms>=? AND sampled_ms<? GROUP BY minute");
-            try
-            {
-                for (var i = 0; i < HistoryFields.Length; i++) Check(Sqlite.BindLong(s, i + 1, minSeconds));
-                Check(Sqlite.BindLong(s, HistoryFields.Length + 1, begin));
-                Check(Sqlite.BindLong(s, HistoryFields.Length + 2, end));
-                while (Step(s, 100, 101) == 100)
-                {
-                    var row = new double?[HistoryFields.Length];
-                    for (var i = 0; i < row.Length; i++) row[i] = Value(s, i + 1);
-                    minutes.Add(Sqlite.ColumnLong(s, 0), row);
-                }
-            }
-            finally { Sqlite.Finalize(s); }
-            s = Prepare("SELECT minute_ms, " + string.Join(", ", HistoryFields) +
-                " FROM minute_samples WHERE minute_ms>=? AND minute_ms<?");
-            try
-            {
-                Check(Sqlite.BindLong(s, 1, begin));
-                Check(Sqlite.BindLong(s, 2, end));
-                while (Step(s, 100, 101) == 100)
-                {
-                    var stamp = Sqlite.ColumnLong(s, 0);
-                    double?[] row;
-                    if (!minutes.TryGetValue(stamp, out row)) minutes.Add(stamp, row = new double?[HistoryFields.Length]);
-                    for (var i = 0; i < row.Length; i++) row[i] = Value(s, i + 1) ?? row[i];
-                }
-            }
-            finally { Sqlite.Finalize(s); }
-        }
-        var missing = new double?[HistoryFields.Length];
+        var reported = HistoryFields.Concat(dashboard == null ? new string[0] : dashboard.TrendFields()).Distinct().ToArray();
+        var index = reported.Select((name, position) => new { name, position }).ToDictionary(item => item.name, item => item.position);
+        var minutes = ReadMinutes(begin, end, reported);
+        var missing = new double?[reported.Length];
         Func<long, double?[]> minute = at => { double?[] row; return minutes.TryGetValue(at, out row) ? row : missing; };
         var hourly = new List<object>();
         var minuteTrend = new List<object>();
+        var minuteNames = new[] { "thcMeasured", "methaneMeasured", "nmhcMeasured", "thcStandard", "methaneStandard", "nmhcStandard" }
+            .Concat(dashboard == null ? new string[0] : dashboard.MinuteTrendFields()).Distinct();
         for (var at = hour; at < end; at += Minute)
         {
             var v = minute(at);
-            minuteTrend.Add(new { startAt = Iso(at), thcMeasured = v[0], methaneMeasured = v[1], nmhcMeasured = v[2],
-                thcStandard = v[4], methaneStandard = v[5], nmhcStandard = v[6] });
+            var result = new Dictionary<string, object> { { "startAt", Iso(at) } };
+            foreach (var key in minuteNames) result.Add(key, v[index[key]]);
+            minuteTrend.Add(result);
         }
+        var hourNames = HistoryFields.Where(key => key != "flow")
+            .Concat(dashboard == null ? new string[0] : dashboard.HourlyFields()).Distinct();
+        var concentrationKey = dashboard == null ? "nmhcStandard" : dashboard.HourlyField;
+        var flowKey = dashboard == null ? "flow" : dashboard.EmissionFlow;
+        var measuredKey = dashboard == null ? concentrationKey : dashboard.FieldForBasis(concentrationKey, "measured");
+        var standardKey = dashboard == null ? concentrationKey : dashboard.FieldForBasis(concentrationKey, "standard");
+        var hasTwoMasses = !string.IsNullOrEmpty(flowKey) && measuredKey != standardKey;
         for (var at = begin; at < hour; at += Hour)
         {
             var rows = Enumerable.Range(0, 60).Select(i => minute(at + i * Minute)).ToArray();
@@ -172,11 +257,25 @@ internal sealed class DurableStore : IDisposable
                 var valid = rows.Select(r => r[i]).Where(x => x.HasValue).ToArray();
                 return valid.Length >= minMinutes ? valid.Average() : null;
             };
-            var minuteMasses = rows.Select(r => r[6] * r[7] / (60 * 1000000.0)).Where(mass => mass.HasValue).ToArray();
-            var emissionKg = minuteMasses.Length >= minMinutes ? minuteMasses.Sum() : null;
-            hourly.Add(new { startAt = Iso(at), thcMeasured = mean(0), methaneMeasured = mean(1),
-                nmhcMeasured = mean(2), nmhcEmissionRate = mean(3),
-                thcStandard = mean(4), methaneStandard = mean(5), nmhcStandard = mean(6), nmhcEmissionKg = emissionKg });
+            Func<string, double?> mass = key =>
+            {
+                if (string.IsNullOrEmpty(key) || string.IsNullOrEmpty(flowKey)) return null;
+                var concentration = index[key];
+                var flow = index[flowKey];
+                var masses = rows.Select(row => row[concentration] * row[flow] / (60 * 1000000.0)).Where(value => value.HasValue).ToArray();
+                return masses.Length >= minMinutes ? masses.Sum() : null;
+            };
+            var result = new Dictionary<string, object> { { "startAt", Iso(at) } };
+            foreach (var key in hourNames) result.Add(key, mean(index[key]));
+            var emissionKg = mass(concentrationKey);
+            result.Add("nmhcEmissionKg", emissionKg);
+            if (hasTwoMasses)
+                result.Add("emissionKgByBasis", new
+                {
+                    measured = measuredKey == concentrationKey ? emissionKg : mass(measuredKey),
+                    standard = standardKey == concentrationKey ? emissionKg : mass(standardKey),
+                });
+            hourly.Add(result);
         }
         return new DirectHistory(minuteTrend, hourly);
     }
@@ -243,10 +342,12 @@ internal sealed class DurableStore : IDisposable
         [DllImport(Library, EntryPoint="sqlite3_step", CallingConvention=Abi)] internal static extern int Step(IntPtr statement);
         [DllImport(Library, EntryPoint="sqlite3_bind_int64", CallingConvention=Abi)] internal static extern int BindLong(IntPtr statement, int pos, long value);
         [DllImport(Library, EntryPoint="sqlite3_bind_double", CallingConvention=Abi)] internal static extern int BindDouble(IntPtr statement, int pos, double value);
+        [DllImport(Library, EntryPoint="sqlite3_bind_text", CallingConvention=Abi)] internal static extern int BindText(IntPtr statement, int pos, byte[] value, int byteCount, IntPtr destructor);
         [DllImport(Library, EntryPoint="sqlite3_bind_null", CallingConvention=Abi)] internal static extern int BindNull(IntPtr statement, int pos);
         [DllImport(Library, EntryPoint="sqlite3_column_type", CallingConvention=Abi)] internal static extern int ColumnType(IntPtr statement, int pos);
         [DllImport(Library, EntryPoint="sqlite3_column_int64", CallingConvention=Abi)] internal static extern long ColumnLong(IntPtr statement, int pos);
         [DllImport(Library, EntryPoint="sqlite3_column_double", CallingConvention=Abi)] internal static extern double ColumnDouble(IntPtr statement, int pos);
+        [DllImport(Library, EntryPoint="sqlite3_column_text", CallingConvention=Abi)] internal static extern IntPtr ColumnText(IntPtr statement, int pos);
     }
 }
 
@@ -254,16 +355,21 @@ internal sealed class MinuteAccumulator
 {
     private readonly DurableStore store;
     private readonly int minimumSeconds;
-    private readonly double[] sums = new double[DurableStore.MinuteFields.Length];
-    private readonly int[] counts = new int[DurableStore.MinuteFields.Length];
-    private readonly int[] distinctSeconds = new int[DurableStore.MinuteFields.Length];
-    private readonly ulong[] seenSeconds = new ulong[DurableStore.MinuteFields.Length];
+    private readonly double[] sums;
+    private readonly int[] counts;
+    private readonly int[] distinctSeconds;
+    private readonly ulong[] seenSeconds;
     private long minute = -1;
 
     internal MinuteAccumulator(DurableStore store, int minimumSeconds)
     {
         this.store = store;
         this.minimumSeconds = minimumSeconds;
+        var fields = store.StoredMinuteFields.Length;
+        sums = new double[fields];
+        counts = new int[fields];
+        distinctSeconds = new int[fields];
+        seenSeconds = new ulong[fields];
     }
 
     internal void Add(long stamp, IDictionary<string, double?> values)
@@ -273,10 +379,10 @@ internal sealed class MinuteAccumulator
         if (minute >= 0 && start < minute) return;
         minute = start;
         var second = 1UL << (int)((stamp - start) / 1000);
-        for (var i = 0; i < DurableStore.MinuteFields.Length; i++)
+        for (var i = 0; i < sums.Length; i++)
         {
             double? value;
-            if (!values.TryGetValue(DurableStore.MinuteFields[i], out value) || !value.HasValue) continue;
+            if (!values.TryGetValue(store.StoredMinuteFields[i], out value) || !value.HasValue) continue;
             sums[i] += value.Value;
             counts[i]++;
             if ((seenSeconds[i] & second) != 0) continue;
@@ -288,7 +394,7 @@ internal sealed class MinuteAccumulator
     internal void FinishBefore(long now)
     {
         if (minute < 0 || now < minute + DurableStore.Minute) return;
-        var row = new double?[DurableStore.MinuteFields.Length];
+        var row = new double?[sums.Length];
         for (var i = 0; i < row.Length; i++)
             if (distinctSeconds[i] >= minimumSeconds) row[i] = sums[i] / counts[i];
         store.StoreMinute(minute, row);
