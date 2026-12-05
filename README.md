@@ -1,69 +1,41 @@
-# ForceControl Monitor · 力控废气排放在线监控
+# ForceControl Monitor · Win7 废气采集与看板一体版
 
-Win7 采集端通过力控 DBCOM 接口只读访问实时和历史数据库。Docker 看板主动拉取数据，浏览器从看板读取。Win7 和看板主机分别只需开放一个端口。
-
-现场直接连接 Modbus RTU 仪表时，可使用同仓库的 [Win7 独立采集端](https://github.com/springsunx/forcecontrol-monitor/tree/modbus-direct/direct)。
+`win7-integrated` 分支在同一台 Windows 7 主机上读取 Modbus RTU 仪表、保存 SQLite 历史并提供网页看板。采集与网页由 `CEMS-Integrated` Windows 服务提供，系统启动后即可运行。电脑和手机通过局域网访问 Win7 主机，网页默认使用 HTTP 8786。
 
 ```text
-浏览器 ── HTTP :8786 ──▶ Docker 看板 ── HTTPS :8787 ──▶ Win7 采集端 ── DBCOM ──▶ 力控 CEMS
+Modbus RTU 仪表 ── RS-485 ──▶ Win7 一体版 ── HTTP :8786 ──▶ 电脑和手机
+                               └── SQLite 历史
 ```
 
-- 实时显示三种污染物的测量值、标干值、折算值及六项烟气参数。
-- 浓度趋势的时间轴固定在当前整小时。例如 `14:09` 时，横轴显示 `14:00–15:00`，截至当前的已完成分钟按分钟均值绘制。蓝色虚线表示本小时已有非甲烷总烃分钟均值的平均值。
-- 最近 12 个已结束整小时显示非甲烷总烃的浓度均值和平均排放速率。支持标干历史的采集端使用标干浓度。旧力控接口使用测量浓度，图表标题随数据来源标注。手机先显示最新时段，向右滑动查看更早时段。
-- 非甲烷总烃的实时测量值超过第一档时整屏标红并循环短响，超过第二档时切换为循环长响。默认阈值为 30 和 40 mg/m³，均按严格大于判断。页面的「阈值设置」会立即更新此看板的所有浏览器，设定保存在 Compose 的 `alarm_settings` 卷。报警声音默认开启。若浏览器限制自动播放，先点击页面或按键即可尝试激活声音。每个页面可单独「静音」和「恢复声音」。
-- 连接中断时，看板显示橙色提示和最后收到数据的时间，双声提示每 4 秒重复一次。连接恢复时会停止断线提示音，并按实时读数恢复浓度报警判断。断线和浓度报警共用「静音」。
-- Win7 启动时读取力控历史库，部署新的 Docker 看板时可以直接回填已有历史。
+## 快速安装
 
-## Win7 采集端
+1. 准备 Windows 7 SP1、.NET Framework 4.5.2 或更高版本，以及可用的串口驱动。安装包内的 `BOCON-RTU.json` 是博控仪表示例点表，其他仪表请先核对寄存器和串口参数。
+2. 双击 `Setup-CEMS-Win7-Service.exe` 并允许管理员提升。使用 `Win7-CEMS-Service.zip` 时，先解压全部文件，再运行 `Install-CEMS.cmd`。从源码生成安装包的方法见下文。
+3. 按提示确认 Win7 的局域网 IPv4 和采集串口。默认串口为 `COM1`。安装器会试读仪表并注册自动启动服务。
+4. 在电脑或手机打开安装器给出的网页地址。登录安装账户后，通知区域的 CEMS 图标可打开看板、查看采集状态、修改采集配置和管理服务。
 
-1. 从仓库的 [Actions](https://github.com/springsunx/forcecontrol-monitor/actions) 进入成功的构建，下载 `forcecontrol-win7-x86`。也可以在有 .NET Framework 编译器的 Windows 上运行 `powershell -File windows/build.ps1`。
-2. 将 `ForceControlAgent.exe` 放到 Win7 的独立目录。把现场已获授权的 DBCOM SDK 文件 `DbCommFC7.exe`、`DbCommOcx.ocx`、`AxInterop.DBCOMMOCXLibFC7.dll` 和 `Interop.DBCOMMOCXLibFC7.dll` 放在同一目录。目标环境为 Win7、.NET Framework 4.5.2 和力控 V7.2 的 32 位 DBCOM 接口。
-3. 将 `agent.example.json` 复制成 `agent.json`，把 `BindAddress` 设为 Docker 主机能访问的 Win7 IPv4 地址。使用 `openssl rand -hex 32` 或等效工具生成 32 字节随机令牌，并保存为 `source-token.txt`。在 Docker 主机上放置相同的令牌文件，限制两个文件的读取权限。
-4. 在 Win7 的本地计算机个人证书存储中安装 HTTPS 证书及其私钥。证书的 SAN 应包含 `BindAddress` 对应的 IP。将签发此证书的 CA 以 PEM 导出并放到 Docker 主机，命名为 `source-ca.pem`。
-5. 管理员在 Win7 为 HTTP.sys 绑定证书和 URL。将 `WIN7_IP`、`CERT_THUMBPRINT`、`MACHINE\Account` 替换为实际值，并通过防火墙仅允许需要拉取的 Docker 主机访问 `8787`。[Microsoft HTTP.sys 配置文档](https://learn.microsoft.com/en-us/windows-server/administration/windows-commands/netsh-http)
+默认安装目录为 `C:\ProgramData\CEMS-Integrated`。`serial.json` 保存串口、仪表点位、看板显示和报警配置，`measurements.sqlite3` 保存历史数据。迁移已有服务时，先备份配置和数据库，再按安装指南切换。
 
-   ```bat
-   netsh http add sslcert ipport=WIN7_IP:8787 certhash=CERT_THUMBPRINT appid={0AE2AAC5-22C5-4A12-ADCE-478892FB0EA0} certstorename=MY
-   netsh http add urlacl url=https://WIN7_IP:8787/ user=MACHINE\Account
-   ```
+[详细安装、配置和迁移指南](direct/installer/README.md)
 
-6. 将 `Start-ForceControlAgent.ps1` 放到采集端目录，用正在运行力控的 Windows 账户执行 `powershell.exe -NoProfile -NonInteractive -WindowStyle Hidden -ExecutionPolicy Bypass -File Start-ForceControlAgent.ps1`。启动脚本将输出和采集警告分别写入 `agent.stdout.log` 和 `agent.stderr.log`，并返回采集程序的退出码。单次采集超时由采集程序自动重试。
-7. 在任务计划程序中设置为「仅当用户登录时运行」，添加该用户登录时的触发器，以及每隔 1 分钟无限期重复的定时触发器。在任务已运行时选择「不启动新实例」。Win7 重启后需登录采集账户，远程桌面断开时保留该会话。
+## 看板功能
 
-采集端提供 `GET /api/v1/live` 和 `GET /api/v1/history`，需要 `Authorization: Bearer <token>`。实时和历史使用独立采集进程。Docker 连接 HTTPS 时验证证书和主机 IP。
+- **实时看板**显示污染物浓度和烟气参数，提供当前整小时的分钟趋势和最近 12 个完整小时的统计。配有两种浓度口径时，浏览器标签页可切换测量值与标干值，浓度趋势、小时排放量和报警读数随之切换。默认使用标干值。
+- **历史趋势**支持近 24 小时、近 7 天、近 30 天，以及按有数据的日期自选范围。时间滑条可联动查看同一时段的浓度、排放量和烟气参数。
+- **两档浓度报警和断线提醒**支持声音、静音和网页阈值设置。报警阈值写入 `serial.json`。小时排放量用每个有效分钟的浓度和标况流量换算为 kg 后累加。
+- **在线查看人数**在两页共用。同一网址下，同一个浏览器的多个标签页计为一位。该浏览器停止前台访问约 45 秒后从计数中移除。
 
-## Docker 和 Dockge
+## 从源码构建
 
-将 `compose.yaml`、`.env.example`、`source-token.txt` 和 `source-ca.pem` 放在项目目录，把 `.env.example` 复制成 `.env`。
+检出 `win7-integrated` 分支。在装有 .NET Framework 编译器的 Windows 上准备 `sqlite3.dll` 的 **Windows x86** 版本，再从仓库根目录执行。
 
-| 配置 | 用途 |
-| --- | --- |
-| `SOURCE_HOST` | Win7 采集端 IP |
-| `WEB_BIND` | 看板在 Docker 主机上的绑定地址，默认 `127.0.0.1`。从局域网访问时填写 Docker 主机的局域网 IP |
-| `SITE_NAME` | 网页标题上方显示的站点名称 |
-| `DASHBOARD_IMAGE` | 可选，默认为 `ghcr.io/springsunx/forcecontrol-monitor:main`，也可填版本号或提交对应的镜像标签 |
-
-Docker 镜像内的进程使用 UID 1000。在 Linux 上安排 Compose 文件绑定的令牌和 CA 对该 UID 可读。例如让令牌只归 UID 1000 可读，CA 公钥证书可设为 `0644`。通过 [GHCR 容器仓库文档](https://docs.github.com/en/packages/working-with-a-github-packages-registry/working-with-the-container-registry) 查看私有镜像登录方法。
-
-```sh
-docker compose pull
-docker compose up -d
+```powershell
+.\direct\installer\build-package.ps1 -SQLiteDll .\sqlite3.dll -OutputDir .\out -RunTests
 ```
 
-使用 Dockge 时，把项目文件放在 Dockge 的 stacks 目录下的 `forcecontrol-monitor` 文件夹中，再扫描项目目录。部署后访问 `http://看板主机IP:8786/`。镜像只发布网页端口 `8786`。
+`out` 目录会生成 `Setup-CEMS-Win7-Service.exe`、`Win7-CEMS-Service.zip` 和 `Win7-CEMS-Service-SHA256.txt`。
 
-## 数据口径
+## 其他部署方式
 
-- 北京时间（UTC+8）为时间基准。通过力控读取时，浓度曲线使用力控界面上的测量值，小时排放速率使用力控原生 `F_NOX_5A.PV`，单位 `kg/h`。
-- 此实现使用本项目的点位映射。原力控工程用 `DUST`、`SO2`、`NOX` 标签分别承载总烃、甲烷和非甲烷总烃。将它接到其他力控工程前，请先核对 `windows/ForceControlReader.cs` 中的点位、单位和 `NormalDataFlag`。
-- 分钟均值使用采样时刻或此前最近 2 秒内的状态标记，状态正常的记录才参与计算。对于约 1 秒一条的原生历史，默认每分钟至少有 45 个有效秒才生成均值。每个指标在整小时内至少有 45 个有效分钟才显示小时均值，缺测显示为横线。[HJ 1286—2023](https://www.mee.gov.cn/ywgz/fgbz/bz/bzwb/jcffbz/202303/t20230314_1019450.shtml)
-
-## 构建与验证
-
-```sh
-node --test tests/dashboard.test.js
-docker build -t forcecontrol-monitor .
-```
-
-GitHub Actions 在提交 `main` 或推送 `v*` 标签时编译 Win7 x86 采集程序、测试看板，并在成功后将 Linux `amd64` 和 `arm64` 镜像发布到 GHCR。版本使用 Git 标签，构建同时提供 `sha-<提交前 12 位>` 镜像标签。
+- [Win7 Modbus RTU 独立采集](direct/README.md)提供认证 HTTPS 接口，适合采集与 Docker 看板分开部署。
+- [力控 DBCOM 采集与 Docker 部署](https://github.com/springsunx/forcecontrol-monitor/tree/main)见 `main` 分支。

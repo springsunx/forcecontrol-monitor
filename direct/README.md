@@ -13,9 +13,9 @@ New-Item -ItemType Directory -Force direct/bin | Out-Null
 
 1. 下载 [SQLite 的 Windows x86 DLL](https://www.sqlite.org/download.html)，把 `sqlite3.dll` 放在 `SerialCollector.exe` 旁。
 2. 将 `win7.example.json` 复制到程序目录并命名为 `serial.json`。填写真实的 Win7 地址、串口、站号和仪表点位。`Points` 里的 `Address` 使用报文中的零基地址，每个点可设置功能码、格式、字节序、比例和偏移。根据 RS-485 转换器的要求配置 `RtsEnable` 和 `DtrEnable`。
-3. 在同一目录生成一个含 64 个十六进制字符的 `source-token.txt`。按主项目文档配置 HTTPS 证书、URL 权限和防火墙放行。
+3. 在同一目录生成一个含 64 个十六进制字符的 `source-token.txt`。HTTPS 证书和 URL 权限可参考 [`main` 分支的 HTTP.sys 配置步骤](https://github.com/springsunx/forcecontrol-monitor/tree/main#win7-采集端)。绑定时使用本实例 `BindAddress` 和 `Port` 指定的地址和端口，并为 Docker 主机放行对应端口。
 4. 执行 `SerialCollector.exe --check serial.json` 校验配置。确认现场串口由单个主站访问后，用 `SerialCollector.exe --probe serial.json` 核对各点位，再执行 `SerialCollector.exe serial.json` 启动采集。
-5. 使用 `compose.win7-direct.yaml` 部署看板。配置 `SOURCE_HOST`、`SOURCE_PORT`、`WEB_BIND`，并在 Docker 主机上放置匹配的令牌和 CA 公钥证书。看板默认发布端口为 `8790`。
+5. 使用 [`compose.win7-direct.yaml`](../compose.win7-direct.yaml) 部署看板。配置 `SOURCE_HOST`、`SOURCE_PORT`、`WEB_BIND`，并在 Docker 主机上放置匹配的令牌和 CA 公钥证书。看板默认发布端口为 `8790`。
 
 ## 实时和历史
 
